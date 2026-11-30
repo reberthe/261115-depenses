@@ -272,3 +272,19 @@ button:disabled { opacity: 0.5; cursor: default; }
   .grille-ligne > :nth-child(2), .grille-ligne > :nth-child(3) { display: none; }
 }
 .grille-groupe { position: sticky; left: 0; width: max-content; background: var(--carte); }
+
+/* ---------- Fixes : modifier ---------- */
+.ligne-cadre { display: flex; align-items: center; border-top: 1px solid var(--trait-leger); }
+.ligne-cadre .ligne { border-top: none; flex: 1; min-width: 0; padding-right: 4px; }
+.ligne-plus {
+  width: 40px; height: 44px; flex-shrink: 0; border: none; border-radius: 10px; background: none;
+  color: var(--texte2); display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+}
+.groupe-ajout { display: inline-flex; align-items: center; gap: 4px; margin: 2px 4px; font-size: 15px; font-weight: 600; }
+.boutons { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.feuille-corps h3 { margin: 0 0 4px; font-size: 16px; }
+.feuille-corps label { font-size: 14px; color: var(--texte2); }
+button.grille-nom { border: none; background: var(--carte); text-align: left; padding: 0; cursor: pointer; color: inherit; height: 100%; }
+@media (max-width: 600px) {
+  .ligne-plus { width: 32px; }
+}
