@@ -588,3 +588,67 @@ button.grille-nom { border: none; background: var(--carte); text-align: left; pa
 }
 .pl-rangee .point-special { top: -7px; right: 0; }
 .pl-mvt-haut button { white-space: nowrap; flex-shrink: 0; }
+
+/* ---------- Compteurs ---------- */
+.onglets button.a-faire { position: relative; }
+.onglets button.a-faire::after {
+  content: ''; position: absolute; top: 8px; left: calc(50% + 8px); width: 9px; height: 9px; border-radius: 999px; background: var(--orange-trait);
+}
+.cpt-date-label { font-size: 15px; }
+#cpt-date { width: auto; }
+.cpt-bandeau { margin: 0 0 12px; padding: 10px 14px; border-radius: 12px; background: var(--orange-fond); color: var(--orange-texte); font-weight: 600; }
+.cpt-bandeau.info { background: var(--carte); color: var(--texte2); font-weight: 400; }
+.cpt-zone { display: grid; grid-template-columns: 380px minmax(0, 1fr); gap: 14px; align-items: start; }
+.cpt-cartes { display: flex; flex-direction: column; gap: 14px; }
+.cpt-carte, .cpt-elec { display: flex; flex-direction: column; gap: 10px; padding: 16px 18px; }
+.cpt-carte-haut { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.cpt-carte-haut h2 { margin: 0; font-size: 18px; }
+.cpt-saisie-ligne { display: flex; align-items: center; gap: 10px; }
+.cpt-saisie-ligne label { width: 110px; flex-shrink: 0; font-size: 15px; }
+.cpt-saisie { height: 48px; font-size: 18px; font-weight: 600; }
+.cpt-registre .cpt-saisie { height: 44px; font-size: 16px; }
+.alerte-saisie { border: 2px solid var(--orange-trait); background: var(--orange-fond); }
+.cpt-resultat { background: var(--fond); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; }
+.cpt-diff { font-size: 15px; font-weight: 600; }
+.cpt-carte .cpt-diff { font-size: 20px; font-weight: 700; color: var(--bleu); }
+.cpt-diff.alerte { color: var(--orange-texte); }
+.cpt-registre { display: grid; grid-template-columns: minmax(0, 1fr) 120px 160px 110px; gap: 12px; align-items: center; min-height: 52px; }
+.cpt-registre label { font-size: 15px; color: var(--texte) !important; }
+.cpt-titres { min-height: 30px; font-size: 12px; font-weight: 600; color: var(--texte2); border-bottom: 1px solid var(--trait); }
+.cpt-alerte {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 12px; border-radius: 12px;
+  background: var(--orange-fond); border: 1.5px solid var(--orange-trait); color: var(--orange-texte); font-size: 14px;
+}
+.cpt-alerte > span { flex: 1 1 220px; }
+.cpt-alerte.info { background: var(--fond); border-color: var(--trait); color: var(--texte2); }
+.bouton-alerte.petit, .bouton-secondaire.petit { height: 40px; font-size: 14px; }
+.cpt-attention { margin: 0; font-size: 14px; color: var(--orange-texte); }
+.cpt-nets { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 6px; }
+.cpt-net { background: var(--fond); border-radius: 12px; padding: 12px 14px; }
+.cpt-net-chiffre { font-size: 22px; font-weight: 700; color: var(--bleu); }
+.cpt-net-chiffre.vide-total { color: var(--texte2); }
+.grille-ligne.cpt-ligne { grid-template-columns: 190px repeat(12, minmax(0, 1fr)) 84px; }
+.cpt-grille { min-width: 1060px; }
+.cpt-rang { border-top: 1px solid var(--trait-leger); margin-top: 6px; }
+.cpt-rang .grille-nom { white-space: normal; }
+.cpt-avant { min-height: 26px; border-top: none; font-size: 12px; }
+.cpt-case.anomalie { color: var(--orange-texte); background: var(--orange-fond); border-radius: 6px; font-weight: 700; }
+.point-orange { background: var(--orange-trait); }
+.cpt-legende-anomalie { display: inline-block; width: 18px; text-align: center; border-radius: 4px; background: var(--orange-fond); color: var(--orange-texte); font-weight: 700; }
+@media (max-width: 900px) {
+  .cpt-zone { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 600px) {
+  .cpt-registre { grid-template-columns: minmax(0, 1fr) 120px; grid-template-areas: "nom saisie" "avant diff"; row-gap: 4px; padding: 6px 0; }
+  .cpt-registre label { grid-area: nom; }
+  .cpt-registre > span:nth-of-type(1) { grid-area: avant; text-align: left; color: var(--texte2); font-size: 13px; }
+  .cpt-registre input { grid-area: saisie; }
+  .cpt-registre .cpt-diff { grid-area: diff; }
+  .cpt-titres { display: none; }
+  .cpt-nets { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cpt-saisie-ligne label { width: 90px; }
+  .grille-ligne.cpt-ligne { grid-template-columns: 120px repeat(12, 56px) 70px; }
+  .grille-ligne.cpt-ligne > :nth-child(2), .grille-ligne.cpt-ligne > :nth-child(3) { display: block; }
+  .grille-ligne.cpt-ligne > button:nth-child(2), .grille-ligne.cpt-ligne > button:nth-child(3) { display: inline-block; }
+  .cpt-grille { min-width: 0; width: max-content; }
+}
