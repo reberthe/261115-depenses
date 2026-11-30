@@ -288,3 +288,69 @@ button.grille-nom { border: none; background: var(--carte); text-align: left; pa
 @media (max-width: 600px) {
   .ligne-plus { width: 32px; }
 }
+
+/* ---------- Dépenses ---------- */
+.puces { display: flex; flex-wrap: wrap; gap: 8px; }
+.puce {
+  min-height: 40px; padding: 0 14px; border: 1.5px solid var(--trait); border-radius: 999px;
+  background: var(--carte); font-size: 14px; cursor: pointer;
+}
+.puce.poche { border-style: dashed; }
+.puce[aria-pressed="true"] { background: var(--bleu); border-color: var(--bleu); color: var(--sur-bleu); font-weight: 600; }
+.puce.fonce[aria-pressed="true"] { background: var(--fonce); border-color: var(--fonce); color: var(--sur-fonce); }
+.sous-titre { font-size: 12px; font-weight: 600; color: var(--texte2); text-transform: uppercase; letter-spacing: 0.04em; margin-top: 4px; }
+.bloc { display: block; }
+
+.personnes { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 12px; align-items: start; }
+.personne { padding: 0; overflow: hidden; display: flex; flex-direction: column; }
+.personne-haut { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 14px 14px 10px; }
+.personne-haut h2 { margin: 0; font-size: 17px; }
+.badge { font-size: 12px; font-weight: 600; border-radius: 999px; padding: 3px 9px; }
+.badge.enveloppe { color: var(--bleu); background: var(--fond); }
+.badge.dette { color: var(--orange-texte); background: var(--orange-fond); }
+.personne-report { display: flex; justify-content: space-between; gap: 6px; padding: 8px 14px; background: var(--fond); font-size: 13px; color: var(--texte2); }
+.personne-lignes { padding: 0 6px; }
+.personne-vide { padding: 10px 8px; }
+.dep-ligne {
+  width: 100%; display: flex; flex-direction: column; gap: 2px; padding: 8px; border: none;
+  border-top: 1px solid var(--trait-leger); background: none; text-align: left; cursor: pointer; border-radius: 8px;
+}
+.personne-lignes .dep-ligne:first-child { border-top: none; }
+.dep-ligne-haut { display: flex; justify-content: space-between; gap: 8px; width: 100%; }
+.dep-libelle { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dep-montant { font-size: 14px; font-weight: 600; white-space: nowrap; }
+.dep-montant.plus { color: var(--bleu); }
+.dep-detail { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.personne-bas { border-top: 2px solid var(--trait); padding: 10px 14px 12px; display: flex; flex-direction: column; gap: 2px; }
+.personne-etiquette { font-size: 13px; color: var(--texte2); }
+.personne-solde { font-size: 22px; font-weight: 700; }
+.personne-solde.alerte { color: var(--orange-texte); }
+.dep-choix { display: none; }
+
+.dep-formulaire { gap: 14px; }
+.dep-formulaire section { display: flex; flex-direction: column; gap: 10px; }
+.dep-montant-ligne { display: flex; align-items: center; gap: 10px; }
+.montant-grand { height: 56px; font-size: 28px; font-weight: 700; text-align: right; }
+.euro { font-size: 24px; font-weight: 700; }
+.note-carte {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0;
+  background: var(--orange-fond); color: var(--orange-texte); border-radius: 10px; padding: 8px 10px; font-size: 14px;
+}
+.bouton-secondaire.petit { height: 40px; flex-shrink: 0; font-size: 14px; }
+.pour-haut { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.pour-haut h3, .dep-formulaire h3 { margin: 0; }
+.case-a-cocher { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 14px; color: var(--texte) !important; }
+.case-a-cocher input { width: 22px; height: 22px; }
+.resume-repartition { background: var(--fond); border-radius: 10px; padding: 10px 12px; font-size: 14px; line-height: 1.5; }
+
+@media (max-width: 900px) {
+  .personne-haut .badge { display: none; }
+}
+@media (max-width: 600px) {
+  .dep-choix { display: flex; gap: 8px; overflow-x: auto; margin-bottom: 12px; padding-bottom: 2px; }
+  .dep-choix .puce { flex-shrink: 0; }
+  .personnes { grid-auto-flow: row; }
+  .personne.cachee-mobile { display: none; }
+  .personne-haut .badge { display: inline; }
+}
+.personne-report .chiffre { white-space: nowrap; }
