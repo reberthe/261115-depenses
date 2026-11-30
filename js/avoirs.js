@@ -1,9 +1,11 @@
 // Onglet Avoirs : argent libre = ce qu'on a − ce qui est déjà promis (aujourd'hui),
 // détail de chaque carte, « On me doit », vérification des soldes et montants de départ.
-// Les placements arrivent à la partie suivante.
+// La vue Placements est dans placements.js.
 
 const av = {
   vue: 'libre',         // 'libre' ou 'placements'
+  annee: null,          // année affichée dans Placements
+  placement: null,      // placement choisi dans Placements
   depart: null,         // date de départ de l'appli
   occupe: false,
   conteneur: null
@@ -32,7 +34,7 @@ async function dessinerAvoirs() {
     el('button', { type: 'button', 'aria-pressed': String(av.vue === 'libre'), onclick: () => { av.vue = 'libre'; dessinerAvoirs(); } }, 'Argent libre'),
     el('button', { type: 'button', 'aria-pressed': String(av.vue === 'placements'), onclick: () => { av.vue = 'placements'; dessinerAvoirs(); } }, 'Placements'));
   if (av.vue === 'placements') {
-    remplir(c, enTete('Avoirs', [choix]), el('p', { class: 'vide', text: 'Les placements arrivent à la prochaine partie.' }));
+    await dessinerPlacements(c, choix); // placements.js
     return;
   }
 
