@@ -351,7 +351,7 @@ async function feuilleDeparts() {
   const actifs = comptes.filter((x) => x.actif || valeur('compte_id', x.id) !== 0);
 
   const formulaire = el('form', { class: 'formulaire' },
-    el('p', { class: 'aide', text: 'À taper une fois : ce qu\'il y avait le jour du départ de l\'appli, le ' + dateLongue(av.depart) + '. Un champ vide ou 0 efface le départ. Ensuite, une correction se fait avec « Vérifier les soldes ».' }),
+    el('p', { class: 'aide', text: 'À taper une fois : ce qu\'il y avait au matin du ' + dateLongue(av.depart) + ' (jour de départ de l\'appli), avant toute dépense. Ces montants comptent tout de suite, et deviennent le « report » du premier mois. Un champ vide ou 0 efface le départ. Ensuite, une correction se fait avec « Vérifier les soldes ».' }),
     el('section', { class: 'carte formulaire' }, el('h3', { text: 'Comptes' }), ...actifs.filter((x) => x.type === 'banque').map(ligneCompte)),
     el('section', { class: 'carte formulaire' }, el('h3', { text: 'Poches et bons d\'achat' }), ...actifs.filter((x) => x.type !== 'banque').map(ligneCompte)),
     el('section', { class: 'carte formulaire' }, el('h3', { text: 'Enveloppes et carnets de dettes' }),
