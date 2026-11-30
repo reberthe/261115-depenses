@@ -472,3 +472,87 @@ button.grille-nom { border: none; background: var(--carte); text-align: left; pa
   .grille-ligne.rent-ligne > :nth-child(2), .grille-ligne.rent-ligne > :nth-child(3) { display: block; }
   .grille-ligne.rent-ligne > button:nth-child(2), .grille-ligne.rent-ligne > button:nth-child(3) { display: inline-block; }
 }
+
+/* ---------- Avoirs ---------- */
+.av-date { font-size: 15px; }
+.bouton-alerte {
+  height: 44px; padding: 0 16px 0 12px; display: inline-flex; align-items: center; gap: 8px; border-radius: 999px;
+  background: var(--orange-fond); border: 1.5px solid var(--orange-trait); color: var(--orange-texte); font-weight: 600; cursor: pointer;
+}
+.point-alerte { width: 10px; height: 10px; border-radius: 999px; background: var(--orange-trait); }
+.av-heros { display: flex; gap: 32px; align-items: center; padding: 20px 24px; margin-bottom: 14px; }
+.av-libre { width: 260px; flex-shrink: 0; }
+.av-libre-chiffre { font-size: 44px; font-weight: 700; color: var(--bleu); line-height: 1.1; }
+.av-libre-chiffre.alerte { color: var(--orange-texte); }
+.av-barre-zone { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.av-barre { height: 28px; border-radius: 999px; overflow: hidden; display: flex; background: var(--fond); }
+.av-barre-libre { background: var(--bleu); }
+.av-barre-promis { background: var(--orange-trait); }
+.av-legende { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 14px; }
+.av-legende > span { display: inline-flex; align-items: center; gap: 6px; }
+.temoin.av-t-libre { background: var(--bleu); width: 12px; height: 12px; border-radius: 3px; }
+.temoin.av-t-promis { background: var(--orange-trait); width: 12px; height: 12px; border-radius: 3px; }
+.av-titre { margin: 4px 0 8px; }
+.av-cartes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
+.av-carte {
+  border: none; text-align: left; cursor: pointer; display: flex; flex-direction: column; gap: 8px; min-height: 190px; padding: 14px 16px;
+}
+.av-carte-haut { display: flex; justify-content: space-between; align-items: center; width: 100%; color: var(--texte2); }
+.av-carte-nom { font-size: 15px; font-weight: 700; color: var(--texte); }
+.av-carte-total { font-size: 24px; font-weight: 700; }
+.av-apercu { display: flex; flex-direction: column; gap: 4px; width: 100%; }
+.av-apercu-ligne { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--texte2); }
+.av-apercu-nom { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.av-plus { margin-top: auto; font-size: 12px; }
+.av-promis { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; margin-bottom: 14px; }
+.av-promis-carte { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; }
+.av-promis-nom { font-size: 14px; font-weight: 600; }
+.av-promis-montant { font-size: 20px; font-weight: 700; }
+.av-promis-montant.plus { color: var(--bleu); }
+.av-conseil { text-align: center; }
+.av-ligne { display: flex; justify-content: space-between; align-items: center; gap: 10px; min-height: 44px; border-bottom: 1px solid var(--trait-leger); }
+.av-ligne-total { border-bottom: none; border-top: 2px solid var(--trait); }
+.av-ligne-droite { display: inline-flex; align-items: center; gap: 10px; }
+.av-lien { border: none; background: none; padding: 0; text-align: left; cursor: pointer; color: inherit; font-size: 15px; }
+.bouton-principal.petit { height: 36px; padding: 0 14px; font-size: 14px; }
+.plus-texte { color: var(--bleu); }
+.verif-table { display: flex; flex-direction: column; gap: 0; }
+.verif-ligne {
+  display: grid; grid-template-columns: minmax(0, 1fr) 130px 150px 110px 140px; gap: 12px; align-items: center;
+  min-height: 60px; border-bottom: 1px solid var(--trait-leger);
+}
+.verif-titres { min-height: 36px; font-size: 12px; font-weight: 600; color: var(--texte2); }
+.verif-nom { font-size: 15px; color: var(--texte) !important; }
+.verif-ecart { text-align: right; font-weight: 700; }
+.verif-ecart.juste { color: var(--bleu); }
+.verif-ecart.ecart { color: var(--orange-texte); }
+.depart-ligne { display: grid; grid-template-columns: minmax(0, 1fr) 150px; gap: 10px; align-items: center; }
+.depart-ligne:has(select) { grid-template-columns: minmax(0, 1fr) 150px 150px; }
+.depart-ligne label { font-size: 15px; color: var(--texte) !important; }
+
+@media (max-width: 900px) {
+  .av-cartes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .av-heros { flex-direction: column; align-items: stretch; gap: 14px; }
+  .av-libre { width: auto; }
+}
+@media (max-width: 600px) {
+  .av-libre-chiffre { font-size: 34px; }
+  .av-carte { min-height: 150px; }
+  .av-promis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .verif-ligne { grid-template-columns: minmax(0, 1fr) 120px; grid-template-areas: "nom saisie" "calcule ecart" "voir voir"; padding: 8px 0; }
+  .verif-ligne .verif-nom { grid-area: nom; }
+  .verif-ligne .verif-calcule { grid-area: calcule; text-align: left; }
+  .verif-ligne input { grid-area: saisie; }
+  .verif-ligne .verif-ecart { grid-area: ecart; }
+  .verif-ligne button { grid-area: voir; justify-self: start; }
+  .verif-titres { display: none; }
+  .depart-ligne, .depart-ligne:has(select) { grid-template-columns: minmax(0, 1fr) 120px; }
+  .depart-ligne select { grid-column: 1 / -1; }
+}
+.av-boutons-larges { display: inline-flex; gap: 12px; }
+.av-boutons-etroits { display: none; }
+@media (max-width: 600px) {
+  .av-boutons-larges { display: none; }
+  .av-boutons-etroits { display: flex; margin: -4px 0 14px; }
+  .av-boutons-etroits button { flex: 1; padding: 0 10px; font-size: 14px; white-space: nowrap; }
+}
