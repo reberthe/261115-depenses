@@ -162,6 +162,20 @@ async function demanderTout(construire) {
   }
 }
 
+// Lance une fonction de la base qui ne renvoie rien d'utile : true si réussi, sinon message et false.
+// (demander() ne convient pas : une réussite sans résultat y ressemble à un échec, null.)
+async function lancer(fonction, parametres) {
+  try {
+    const { error } = await client.rpc(fonction, parametres);
+    if (error) throw error;
+    return true;
+  } catch (e) {
+    console.error(e);
+    afficherMessage(texteErreur(e), true);
+    return false;
+  }
+}
+
 // Lance une requête Supabase ; en cas d'erreur, affiche un message et renvoie null
 async function demander(requete) {
   try {

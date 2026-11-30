@@ -7,7 +7,9 @@ const fixes = {
   depart: null,         // date de départ de l'appli
   aConfirmer: null,     // charge sur laquelle on a touché une fois pour annuler
   minuteur: null,
-  conteneur: null
+  conteneur: null,
+  listes: null,         // comptes, cartes et groupes pour les menus (fixes_modifier.js)
+  occupe: false         // une modification est en cours
 };
 
 ONGLETS.fixes = {
@@ -136,7 +138,8 @@ function carteGroupe(g) {
     el('div', { class: 'groupe-haut' },
       el('h2', { text: g.nom }),
       el('span', { class: 'chiffre groupe-resume', text: euros(paye) + ' payés sur ' + euros(total) })),
-    ...g.lignes.map(ligneCharge));
+    ...g.lignes.map(ligneCharge),
+    el('button', { type: 'button', class: 'bouton-texte groupe-ajout', onclick: () => feuilleNouvelle(g.nom) }, icone('plus', 18), 'Charge'));
 }
 
 // Petite ligne sous le nom : quand est-ce que ça se paie
@@ -154,7 +157,7 @@ function ligneCharge(l) {
   const pilule = paye
     ? el('span', { class: 'pilule payee' + (enAttente ? ' a-confirmer' : '') }, enAttente ? 'Annuler ?' : icone('coche', 14), enAttente ? null : 'Payé')
     : el('span', { class: 'pilule cote' }, 'Mis de côté');
-  return el('button', {
+  return el('div', { class: 'ligne-cadre' }, el('button', {
     type: 'button', class: 'ligne',
     'aria-label': l.nom + ', ' + euros(l.montant) + ', ' + (paye ? 'payé' : 'mis de côté') + '. ' + (paye ? 'Toucher deux fois pour annuler.' : 'Toucher pour payer.'),
     onclick: () => toucherLigne(l)
@@ -163,7 +166,8 @@ function ligneCharge(l) {
       el('span', { class: 'ligne-nom', text: l.nom }),
       el('span', { class: 'ligne-detail', text: texteEcheance(l) })),
     el('span', { class: 'ligne-montant chiffre', text: euros(l.montant) }),
-    pilule);
+    pilule),
+    el('button', { type: 'button', class: 'ligne-plus', 'aria-label': 'Modifier ' + l.nom, onclick: () => feuilleModifier(l) }, icone('points')));
 }
 
 // ---------- Payer et annuler ----------
@@ -183,8 +187,7 @@ async function toucherLigne(l) {
     }
     clearTimeout(fixes.minuteur);
     fixes.aConfirmer = null;
-    const ok = await demander(client.rpc('annuler_paiement', { p_charge_id: l.charge_id, p_mois: l.mois }));
-    if (ok !== null) afficherMessage(l.nom + ' : paiement annulé');
+    if (await lancer('annuler_paiement', { p_charge_id: l.charge_id, p_mois: l.mois })) afficherMessage(l.nom + ' : paiement annulé');
     dessinerFixes();
     return;
   }
@@ -307,7 +310,7 @@ async function dessinerAnnee(c, choix) {
     }
     const prevu = ligne.cases[moisCourant] || Object.values(ligne.cases)[0];
     corps.push(el('div', { class: 'grille-ligne' },
-      el('span', { class: 'grille-nom', text: ligne.info.nom }),
+      el('button', { type: 'button', class: 'grille-nom', text: ligne.info.nom, 'aria-label': 'Modifier ' + ligne.info.nom, onclick: () => feuilleModifier(prevu) }),
       el('span', { class: 'a-droite chiffre grille-prevu', text: euros(prevu.montant) }),
       el('span', { class: 'grille-echeance', text: texteEcheanceCourt(ligne.info) }),
       ...mois.map((m) => caseAnnee(ligne.cases[m]))));
