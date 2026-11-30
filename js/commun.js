@@ -19,6 +19,14 @@ function lireMontant(texte) {
   return Math.round(parseFloat(propre) * 100);
 }
 
+// Comme lireMontant, mais accepte un signe moins devant ("-12,40" → -1240) : soldes de banque, départs
+function lireMontantSigne(texte) {
+  const propre = String(texte).trim();
+  const negatif = /^[-−]/.test(propre);
+  const m = lireMontant(negatif ? propre.slice(1) : propre);
+  return m === null ? null : (negatif ? -m : m);
+}
+
 // 1240 → "12,40" (pour remplir un champ)
 function montantPourChamp(centimes) {
   return (centimes / 100).toLocaleString('fr-BE', { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false });
