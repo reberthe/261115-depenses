@@ -102,7 +102,7 @@ begin
   r := pg_temp.en_tant_que(v_intrus, 'select creer_automatismes()::text');
   insert into resultats (test, ok, obtenu) values ('compte de test : automatismes sans effet', r = '0', r);
 
-  -- Modifier les charges (script 07) : tout est refusé au compte de test et au visiteur
+  -- Modifier les charges (script 07) et créer une enveloppe (script 08) : refusé au compte de test et au visiteur
   foreach t in array array[
     format('select changer_prevu(%s, date_trunc(%L, current_date)::date, 1)::text', v_charge, 'month'),
     format('select changer_mois(%s, date_trunc(%L, current_date)::date, 1)::text', v_charge, 'month'),
@@ -110,7 +110,8 @@ begin
     format('select modifier_charge(%s, %L, %L, %L, null, null, (select min(id) from public.comptes), null)::text', v_charge, 'Intrus', 'Intrus', 'libre'),
     format('select creer_charge(%L, %L, %L, null, null, (select min(id) from public.comptes), null, 1, current_date)::text', 'Intrus', 'Intrus', 'libre'),
     format('select arreter_charge(%s, current_date)::text', v_charge),
-    format('select annuler_paiement(%s, date_trunc(%L, current_date)::date)::text', v_charge, 'month')]
+    format('select annuler_paiement(%s, date_trunc(%L, current_date)::date)::text', v_charge, 'month'),
+    format('select creer_enveloppe(%L, current_date, current_date, 100)::text', 'Intrus')]
   loop
     r := pg_temp.en_tant_que(v_intrus, t);
     insert into resultats (test, ok, obtenu) values ('compte de test : refusé → ' || split_part(substr(t, 8), '(', 1), r = 'ERREUR', r);
