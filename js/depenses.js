@@ -1,4 +1,4 @@
-// Onglet Dépenses : vue Personnes (Maison et Poches aux parties suivantes) et fenêtre « + Dépense »
+// Onglet Dépenses : vues Personnes et Maison (Poches à la partie suivante) et fenêtre « + Dépense »
 
 const dep = {
   vue: 'personnes',     // 'personnes', 'maison' ou 'poches'
@@ -6,6 +6,7 @@ const dep = {
   depart: null,         // date de départ de l'appli
   listes: null,         // comptes, cartes, personnes, catégories
   mobile: null,         // personne affichée sur iPhone (une colonne à la fois)
+  categorie: null,      // catégorie ouverte dans la vue Maison
   occupe: false,        // un enregistrement est en cours
   conteneur: null
 };
@@ -69,6 +70,10 @@ async function dessinerDepenses() {
   const ajouter = el('button', { type: 'button', class: 'bouton-fonce', onclick: () => feuilleDepense(null) }, '+ Dépense');
   const entete = enTete('Dépenses', [choix, selecteur], [ajouter]);
 
+  if (dep.vue === 'maison') {
+    await dessinerMaison(c, entete, suivant);
+    return;
+  }
   if (dep.vue !== 'personnes') {
     remplir(c, entete, el('p', { class: 'vide', text: 'Cette vue arrive à la prochaine partie.' }));
     return;
@@ -155,6 +160,74 @@ function lignePersonne(o, listes) {
     el('span', { class: 'aide dep-detail', text: jourCourt(o.date) + ' · ' + moyenDe(o, listes) }));
 }
 
+// ---------- Vue Maison : catégories à gauche, tickets à droite ----------
+
+async function dessinerMaison(c, entete, suivant) {
+  const precedent = ajouterMois(dep.mois, -1);
+  const [tickets, avant, listes] = await Promise.all([
+    demander(client.from('operations')
+      .select('id, date, montant, type, statut, compte_id, carte_id, releve, personne_id, categorie_id, note')
+      .not('categorie_id', 'is', null).eq('statut', 'confirme')
+      .gte('date', dep.mois).lt('date', suivant).order('date').order('id')),
+    demander(client.from('operations').select('montant')
+      .not('categorie_id', 'is', null).eq('statut', 'confirme')
+      .gte('date', precedent).lt('date', dep.mois)),
+    listesDepenses()
+  ]);
+  if (tickets === null || avant === null || listes === null) return;
+
+  // Total par catégorie (une dépense compte en +, un remboursement en −)
+  const categories = listes.categories
+    .filter((cat) => cat.actif || tickets.some((t) => t.categorie_id === cat.id))
+    .map((cat) => {
+      const siens = tickets.filter((t) => t.categorie_id === cat.id);
+      return { ...cat, tickets: siens, total: siens.reduce((s, t) => s - t.montant, 0) };
+    });
+  if (categories.length === 0) {
+    remplir(c, entete, el('p', { class: 'vide', text: 'Aucune catégorie.' }));
+    return;
+  }
+  if (!dep.categorie) dep.categorie = Number(lireMemoire('depenses_categorie')) || null;
+  const choisie = categories.find((cat) => cat.id === dep.categorie) || categories[0];
+  const plusGros = Math.max(1, ...categories.map((cat) => cat.total));
+  const total = categories.reduce((s, cat) => s + cat.total, 0);
+  const totalAvant = avant.reduce((s, t) => s - t.montant, 0);
+
+  const liste = el('section', { class: 'carte maison-liste' },
+    el('div', { class: 'maison-haut' },
+      el('div', { class: 'aide', text: 'Maison · ' + nomDuMois(Number(dep.mois.slice(5, 7))) }),
+      el('div', { class: 'maison-total' },
+        el('span', { class: 'chiffre maison-somme', text: euros(total) }),
+        moisPermisDep(precedent) ? el('span', { class: 'aide', text: nomDuMois(Number(precedent.slice(5, 7))) + ' : ' + euros(totalAvant) }) : null)),
+    el('div', { class: 'maison-categories' },
+      ...categories.map((cat) => el('button', {
+        type: 'button', class: 'categorie', 'aria-pressed': String(cat.id === choisie.id),
+        onclick: () => { dep.categorie = cat.id; ecrireMemoire('depenses_categorie', String(cat.id)); dessinerDepenses(); }
+      },
+        el('span', { class: 'categorie-nom', text: cat.nom }),
+        el('span', { class: 'barre' }, el('span', { style: 'width:' + Math.round(Math.max(0, cat.total) / plusGros * 100) + '%' })),
+        el('span', { class: 'chiffre categorie-total' + (cat.tickets.length ? '' : ' vide-total'), text: cat.tickets.length ? euros(cat.total) : '—' })))));
+
+  const nb = choisie.tickets.length;
+  const detail = el('section', { class: 'carte maison-detail' },
+    el('div', { class: 'detail-haut' },
+      el('div', {},
+        el('div', { class: 'aide', text: nb + (nb > 1 ? ' tickets' : ' ticket') }),
+        el('h2', {}, choisie.nom + ' · ', el('span', { class: 'chiffre', text: euros(choisie.total) }))),
+      el('button', { type: 'button', class: 'bouton-principal', onclick: () => feuilleDepense(null, { categorie: choisie.id }) }, '+ Ticket')),
+    nb === 0 ? el('p', { class: 'vide', text: 'Rien dans cette catégorie ce mois-ci.' }) : el('div', { class: 'ticket ticket-titres' },
+      el('span', { text: 'Date' }), el('span', { text: 'Note' }), el('span', { class: 'ticket-moyen', text: 'Payé avec' }), el('span', { class: 'a-droite', text: 'Montant' })),
+    ...choisie.tickets.map((t) => el('button', { type: 'button', class: 'ticket', onclick: () => feuilleDepense(t) },
+      el('span', { class: 'aide chiffre', text: jourCourt(t.date) }),
+      el('span', { class: 'ticket-note', text: libelleDe(t) }),
+      el('span', { class: 'ticket-moyen', text: moyenDe(t, listes) }),
+      el('span', { class: 'chiffre a-droite ticket-montant' + (t.montant > 0 ? ' plus' : ''),
+        text: t.montant > 0 ? '+ ' + euros(t.montant) : euros(-t.montant) }))),
+    el('p', { class: 'aide detail-bas', text: 'Toucher un ticket pour le modifier ou le supprimer.' }));
+
+  remplir(c, entete, el('div', { class: 'maison' }, liste, detail));
+}
+
 // ---------- Fenêtre « + Dépense » / modifier ----------
 
 // Relevé Visa calculé d'après la date (comme la base) : jusqu'au jour de fin inclus → ce mois, sinon le suivant
@@ -168,7 +241,8 @@ function parts(total, n) {
   return Array.from({ length: n }, (_, i) => (i === n - 1 ? total - part * (n - 1) : part));
 }
 
-async function feuilleDepense(op) {
+// op : la ligne à modifier (null pour une nouvelle). choix : { categorie } pour « + Ticket ».
+async function feuilleDepense(op, choix = {}) {
   const listes = await listesDepenses();
   if (!listes) return;
   const versement = op && op.type === 'versement';
@@ -177,8 +251,9 @@ async function feuilleDepense(op) {
   const f = {
     sens: op ? (op.montant >= 0 ? 1 : -1) : -1,
     moyen: op ? (op.carte_id ? 'carte:' + op.carte_id : op.compte_id ? 'compte:' + op.compte_id : null) : lireMemoire('depenses_moyen'),
-    pour: new Set(op ? [op.personne_id ? 'p:' + op.personne_id : 'c:' + op.categorie_id] : []),
-    maison: !!(op && op.categorie_id),
+    pour: new Set(op ? [op.personne_id ? 'p:' + op.personne_id : 'c:' + op.categorie_id]
+                     : choix.categorie ? ['c:' + choix.categorie] : []),
+    maison: !!((op && op.categorie_id) || choix.categorie),
     repartir: false,
     releve: op ? op.releve : null
   };
