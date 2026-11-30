@@ -402,3 +402,51 @@ button.grille-nom { border: none; background: var(--carte); text-align: left; pa
   .detail-haut { padding: 14px; }
   .detail-haut h2 { font-size: 20px; }
 }
+
+/* ---------- Dépenses : vue Poches ---------- */
+.poches-cartes { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; margin-bottom: 12px; }
+.poche-carte {
+  min-height: 84px; border: none; padding: 12px 14px; text-align: left; cursor: pointer;
+  display: flex; flex-direction: column; justify-content: space-between; gap: 6px;
+}
+.poche-carte[aria-pressed="true"] { background: var(--fonce); color: var(--sur-fonce); }
+.poche-carte[aria-pressed="true"] .poche-nom { color: inherit; opacity: 0.8; }
+.poche-nom { font-size: 13px; color: var(--texte2); }
+.poche-solde { font-size: 22px; font-weight: 700; }
+.poche-total { border: 1.5px dashed var(--trait); border-radius: 16px; cursor: default; }
+.poches-actions { margin: 0 0 16px; }
+.poches { display: grid; grid-template-columns: minmax(0, 1fr) 440px; gap: 16px; align-items: start; }
+.poche-detail { padding: 0; overflow: hidden; }
+.poche-detail h2 { margin: 0; font-size: 20px; }
+.ticket-fixe { cursor: default; background: var(--fond); }
+.poches-cote { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.visa { padding: 0; overflow: hidden; }
+.visa-haut { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; padding: 14px 18px 10px; border-bottom: 1px solid var(--trait); }
+.visa-titre { font-size: 14px; font-weight: 700; }
+.visa-total { font-size: 26px; font-weight: 700; color: var(--orange-texte); }
+.visa-lignes { padding: 0 18px; }
+.visa-lignes > .aide { padding: 12px 0; margin: 0; }
+.visa-ligne {
+  width: 100%; display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 4px 0;
+  border: none; border-bottom: 1px solid var(--trait-leger); background: none; text-align: left; cursor: pointer;
+}
+.visa-date { width: 44px; flex-shrink: 0; }
+.visa-texte { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.visa-suivant { border-top: 2px solid var(--trait); padding: 10px 18px 4px; background: var(--fond); }
+.visa-suivant-haut { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.visa-bas { padding: 8px 18px 12px; margin: 0; background: var(--fond); }
+.differe { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px; }
+.differe-total { font-size: 20px; }
+.personne-titre { display: inline-flex; align-items: center; gap: 6px; border: none; background: none; padding: 0; cursor: pointer; color: inherit; min-width: 0; }
+.personne-titre svg { color: var(--texte2); flex-shrink: 0; }
+.badge.vacances { color: var(--sur-bleu); background: var(--bleu); }
+
+@media (max-width: 900px) {
+  .poches { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 600px) {
+  .poches-cartes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .poche-solde { font-size: 18px; }
+  .ticket.ticket-fixe .ticket-moyen, .ticket .ticket-moyen { display: none; }
+}
+.visa-haut button { flex-shrink: 0; white-space: nowrap; }
