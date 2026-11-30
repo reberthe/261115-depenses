@@ -450,3 +450,25 @@ button.grille-nom { border: none; background: var(--carte); text-align: left; pa
   .ticket.ticket-fixe .ticket-moyen, .ticket .ticket-moyen { display: none; }
 }
 .visa-haut button { flex-shrink: 0; white-space: nowrap; }
+
+/* ---------- Rentrées ---------- */
+.rent-badge { margin-left: 6px; font-size: 11px; padding: 2px 7px; }
+.segments-large { display: flex; flex-wrap: wrap; border-radius: 14px; }
+.segments-large button { flex: 1 1 auto; }
+.grille-ligne.rent-ligne { grid-template-columns: 170px repeat(12, minmax(0, 1fr)) 84px; }
+.rent-grille { min-width: 1060px; }
+.rent-case { position: relative; text-align: center; font-size: 13px; }
+.rent-groupe { font-weight: 700; min-height: 40px; border-top: none; padding-top: 10px; }
+.rent-groupe .rent-case { font-size: 12px; }
+.rent-total { font-weight: 600; }
+.rent-foyer { border-top: 2px solid var(--trait); font-weight: 700; color: var(--bleu); }
+.point-special {
+  position: absolute; top: 2px; right: 2px; width: 8px; height: 8px; border-radius: 999px; background: var(--bleu);
+}
+.legende-point { position: static; display: inline-block; width: 10px; height: 10px; }
+@media (max-width: 600px) {
+  .rent-grille { min-width: 940px; }
+  .grille-ligne.rent-ligne { grid-template-columns: 110px repeat(12, minmax(0, 1fr)) 72px; }
+  .grille-ligne.rent-ligne > :nth-child(2), .grille-ligne.rent-ligne > :nth-child(3) { display: block; }
+  .grille-ligne.rent-ligne > button:nth-child(2), .grille-ligne.rent-ligne > button:nth-child(3) { display: inline-block; }
+}
