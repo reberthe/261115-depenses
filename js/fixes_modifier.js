@@ -16,10 +16,6 @@ async function listesFixes() {
 
 // ---------- Petits outils de formulaire ----------
 
-function champ(id, etiquette, controle) {
-  return [el('label', { for: id, text: etiquette }), controle];
-}
-
 // options : [[valeur, texte], …]
 function menu(id, options, valeur) {
   const s = el('select', { id });

@@ -73,12 +73,12 @@ async function dessinerFixes() {
   const bandeau = fixes.mois === moisCourant ? bandeauAPayer(lignes, annuelles || []) : null;
 
   if (lignes.length === 0) {
-    c.replaceChildren(enTete('Fixes', [choix, selecteur]), resume,
+    remplir(c, enTete('Fixes', [choix, selecteur]), resume,
       el('p', { class: 'vide', text: 'Aucune charge ce mois-là.' }));
     return;
   }
 
-  c.replaceChildren(enTete('Fixes', [choix, selecteur]), resume, bandeau, colonnesDeGroupes(lignes));
+  remplir(c, enTete('Fixes', [choix, selecteur]), resume, bandeau, colonnesDeGroupes(lignes));
 }
 
 function carteChiffre(titre, valeur, couleur = '') {
@@ -321,7 +321,7 @@ async function dessinerAnnee(c, choix) {
     ligneTotal('Mis de côté', cote, 'orange'),
     ligneTotal('Réserve fin de mois', reserve, '', mois.map((m) => m > moisCourant)));
 
-  c.replaceChildren(
+  remplir(c,
     enTete('Fixes', [choix, selecteur]),
     legende,
     lignes.length === 0

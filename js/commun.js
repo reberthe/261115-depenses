@@ -83,6 +83,12 @@ function el(balise, attributs = {}, ...enfants) {
   return e;
 }
 
+// Remplace le contenu d'un élément, en ignorant les morceaux absents (null)
+// (replaceChildren seul écrirait le mot « null » à l'écran)
+function remplir(e, ...enfants) {
+  e.replaceChildren(...enfants.filter((x) => x !== null && x !== undefined && x !== false));
+}
+
 // Icônes (dessins fixes, aucune donnée dedans)
 const DESSINS = {
   reglages: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
@@ -117,6 +123,11 @@ function enTete(titre, aGauche = [], aDroite = []) {
   );
 }
 
+// Étiquette + champ de formulaire
+function champ(id, etiquette, controle) {
+  return [el('label', { for: id, text: etiquette }), controle];
+}
+
 // ---------- Messages et feuilles ----------
 
 let minuteurMessage = null;
@@ -133,12 +144,12 @@ function afficherMessage(texte, estErreur = false) {
 function ouvrirFeuille(titre, ...contenu) {
   document.getElementById('feuille-titre').textContent = titre;
   const corps = document.getElementById('feuille-corps');
-  corps.replaceChildren(...contenu);
+  remplir(corps, ...contenu);
   document.getElementById('feuille').hidden = false;
 }
 function fermerFeuille() {
   document.getElementById('feuille').hidden = true;
-  document.getElementById('feuille-corps').replaceChildren();
+  remplir(document.getElementById('feuille-corps'));
 }
 
 // Transforme une erreur Supabase en phrase lisible
@@ -162,11 +173,11 @@ async function demanderTout(construire) {
   }
 }
 
-// Lance une fonction de la base qui ne renvoie rien d'utile : true si réussi, sinon message et false.
-// (demander() ne convient pas : une réussite sans résultat y ressemble à un échec, null.)
-async function lancer(fonction, parametres) {
+// Écriture dont on veut seulement savoir si elle a réussi (fonction de la base, ajout, modification, suppression) :
+// true si réussi, sinon message et false. (demander() ne convient pas : une réussite sans résultat y renvoie null.)
+async function reussir(requete) {
   try {
-    const { error } = await client.rpc(fonction, parametres);
+    const { error } = await requete;
     if (error) throw error;
     return true;
   } catch (e) {
@@ -174,6 +185,9 @@ async function lancer(fonction, parametres) {
     afficherMessage(texteErreur(e), true);
     return false;
   }
+}
+function lancer(fonction, parametres) {
+  return reussir(client.rpc(fonction, parametres));
 }
 
 // Lance une requête Supabase ; en cas d'erreur, affiche un message et renvoie null

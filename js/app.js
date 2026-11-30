@@ -72,7 +72,7 @@ function afficherOnglet(nom) {
   if (ONGLETS[nom]) {
     ONGLETS[nom].afficher(conteneur);
   } else {
-    conteneur.replaceChildren(enTete(NOMS_ONGLETS[nom]), el('p', { class: 'vide', text: 'Cet onglet arrive bientôt.' }));
+    remplir(conteneur, enTete(NOMS_ONGLETS[nom]), el('p', { class: 'vide', text: 'Cet onglet arrive bientôt.' }));
   }
 }
 
