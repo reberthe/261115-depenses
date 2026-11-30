@@ -45,6 +45,7 @@ async function entrer(session) {
     return;
   }
   await lancerAutomatismes();
+  rappelCompteurs(); // point orange sur l'onglet si le relevé du mois n'est pas fait (compteurs.js)
   montrer('appli');
   ongletActif = NOMS_ONGLETS[lireMemoire('depenses_onglet')] ? lireMemoire('depenses_onglet') : 'fixes';
   afficherOnglet(ongletActif);
@@ -85,6 +86,7 @@ document.addEventListener('visibilitychange', async () => {
   if (document.visibilityState !== 'visible' || document.getElementById('appli').hidden) return;
   if (jourDesAutomatismes !== aujourdhui()) {
     await lancerAutomatismes();
+    rappelCompteurs();
     afficherOnglet(ongletActif);
   }
 });
