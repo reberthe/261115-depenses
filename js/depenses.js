@@ -1,4 +1,5 @@
-// Onglet Dépenses : vues Personnes et Maison (Poches à la partie suivante) et fenêtre « + Dépense »
+// Onglet Dépenses : vues Personnes et Maison, fenêtre « + Dépense », enveloppe Vacances.
+// La vue Poches est dans poches.js.
 
 const dep = {
   vue: 'personnes',     // 'personnes', 'maison' ou 'poches'
@@ -7,9 +8,13 @@ const dep = {
   listes: null,         // comptes, cartes, personnes, catégories
   mobile: null,         // personne affichée sur iPhone (une colonne à la fois)
   categorie: null,      // catégorie ouverte dans la vue Maison
+  poche: null,          // poche ouverte dans la vue Poches
   occupe: false,        // un enregistrement est en cours
   conteneur: null
 };
+
+// Colonnes lues pour une ligne (dépense, versement, retrait…)
+const COLONNES_OP = 'id, date, montant, type, statut, compte_id, carte_id, releve, personne_id, categorie_id, note, groupe, auto_cle';
 
 ONGLETS.depenses = {
   async afficher(conteneur) {
@@ -68,21 +73,23 @@ async function dessinerDepenses() {
     el('button', { type: 'button', class: 'bouton-icone', 'aria-label': 'Mois suivant', disabled: !moisPermisDep(suivant),
       onclick: () => { dep.mois = suivant; dessinerDepenses(); } }, icone('droite')));
   const ajouter = el('button', { type: 'button', class: 'bouton-fonce', onclick: () => feuilleDepense(null) }, '+ Dépense');
-  const entete = enTete('Dépenses', [choix, selecteur], [ajouter]);
+  const vacances = dep.vue === 'personnes'
+    ? el('button', { type: 'button', class: 'bouton-secondaire', onclick: () => feuilleVacances(null) }, '+ Vacances') : null;
+  const entete = enTete('Dépenses', [choix, selecteur], [vacances, ajouter].filter(Boolean));
 
   if (dep.vue === 'maison') {
     await dessinerMaison(c, entete, suivant);
     return;
   }
-  if (dep.vue !== 'personnes') {
-    remplir(c, entete, el('p', { class: 'vide', text: 'Cette vue arrive à la prochaine partie.' }));
+  if (dep.vue === 'poches') {
+    await dessinerPoches(c, entete, suivant);
     return;
   }
 
   const [colonnes, operations, listes] = await Promise.all([
     demander(client.from('v_personnes_mois').select('*').eq('mois', dep.mois).order('ordre').order('personne_id')),
     demander(client.from('operations')
-      .select('id, date, montant, type, statut, compte_id, carte_id, releve, personne_id, categorie_id, note')
+      .select(COLONNES_OP)
       .not('personne_id', 'is', null).eq('statut', 'confirme')
       .gte('date', dep.mois).lt('date', suivant).order('date').order('id')),
     listesDepenses()
@@ -115,10 +122,15 @@ function colonnePersonne(p, lignes, listes) {
     etiquette = p.solde_fin < 0 ? p.nom + ' te doit' : p.solde_fin > 0 ? 'Tu dois à ' + p.nom : 'Quittes';
     alerte = p.solde_fin < 0;
   }
+  const fiche = listes.personnes.find((x) => x.id === p.personne_id);
+  const vacances = fiche && fiche.debut !== null; // enveloppe pour quelques mois
   return el('section', { class: 'carte personne' + (p.personne_id === dep.mobile ? '' : ' cachee-mobile') },
     el('div', { class: 'personne-haut' },
-      el('h2', { text: p.nom }),
-      el('span', { class: 'badge ' + p.type, text: p.type })),
+      vacances
+        ? el('button', { type: 'button', class: 'personne-titre', 'aria-label': 'Modifier ' + p.nom, onclick: () => feuilleVacances(fiche) },
+            el('h2', { text: p.nom }), icone('points', 18))
+        : el('h2', { text: p.nom }),
+      el('span', { class: 'badge ' + (vacances ? 'vacances' : p.type), text: vacances ? 'vacances' : p.type })),
     el('div', { class: 'personne-report' },
       el('span', { text: 'Report ' + deMois(ajouterMois(dep.mois, -1)) }),
       el('span', { class: 'chiffre', text: (p.report < 0 ? '− ' : '') + euros(Math.abs(p.report)) })),
@@ -141,6 +153,10 @@ function moyenDe(o, listes) {
 
 function libelleDe(o) {
   if (o.note) return o.note;
+  if (o.type === 'retrait') return 'Retrait';
+  if (o.type === 'virement') return 'Transfert';
+  if (o.type === 'rentree') return 'Rentrée';
+  if (o.type === 'fixe') return 'Fixe';
   if (o.type === 'depart') return 'Montant de départ';
   if (o.type === 'ajustement') return 'Ajustement';
   return o.montant > 0 ? 'Rentrée' : 'Dépense';
@@ -166,7 +182,7 @@ async function dessinerMaison(c, entete, suivant) {
   const precedent = ajouterMois(dep.mois, -1);
   const [tickets, avant, listes] = await Promise.all([
     demander(client.from('operations')
-      .select('id, date, montant, type, statut, compte_id, carte_id, releve, personne_id, categorie_id, note')
+      .select(COLONNES_OP)
       .not('categorie_id', 'is', null).eq('statut', 'confirme')
       .gte('date', dep.mois).lt('date', suivant).order('date').order('id')),
     demander(client.from('operations').select('montant')
@@ -320,8 +336,9 @@ async function feuilleDepense(op, choix = {}) {
 
   function dessinerPour() {
     const date = champDate.value || aujourdhui();
+    const mois = moisDe(date);
     const personnes = listes.personnes.filter((p) =>
-      ((p.fin === null || p.fin >= date) && (p.debut === null || p.debut <= date)) || f.pour.has('p:' + p.id));
+      ((p.fin === null || mois <= p.fin) && (p.debut === null || mois >= moisDe(p.debut))) || f.pour.has('p:' + p.id));
     const choisirPersonne = (id) => () => {
       const cle = 'p:' + id;
       if (f.repartir) {
@@ -423,7 +440,9 @@ async function feuilleDepense(op, choix = {}) {
 
   const formulaire = el('form', { class: 'formulaire dep-formulaire' },
     el('section', { class: 'carte dep-montant-zone' },
-      versement ? el('p', { class: 'aide', text: 'Argent de poche versé tout seul le 1er du mois. Supprimé, il ne revient pas.' }) : zoneSens,
+      versement ? el('p', { class: 'aide', text: op.auto_cle
+        ? 'Argent de poche versé tout seul le 1er du mois. Supprimé, il ne revient pas.'
+        : 'Budget de l\'enveloppe.' }) : zoneSens,
       el('div', { class: 'dep-montant-ligne' }, champMontant, el('span', { class: 'euro', text: '€' })),
       ...champ('dep-date', 'Date', champDate)),
     versement ? null : el('section', { class: 'carte' }, zoneMoyen),
@@ -432,7 +451,7 @@ async function feuilleDepense(op, choix = {}) {
     erreur,
     el('div', { class: 'boutons' }, el('button', { type: 'submit', class: 'bouton-principal' }, 'Enregistrer'), supprimer));
   formulaire.addEventListener('submit', (e) => { e.preventDefault(); enregistrer(); });
-  ouvrirFeuille(op ? (versement ? 'Argent de poche' : 'Modifier') : 'Nouvelle dépense', formulaire);
+  ouvrirFeuille(op ? (versement ? (op.auto_cle ? 'Argent de poche' : 'Budget') : 'Modifier') : 'Nouvelle dépense', formulaire);
 }
 
 // Écrit dans la base ; si tout va bien : ferme la feuille, message, redessine
@@ -443,9 +462,81 @@ async function ecrireDepense(requete, message) {
     if (!await reussir(requete)) return false; // erreur affichée, la feuille reste ouverte
     fermerFeuille();
     afficherMessage(message);
+    dep.listes = null; // une enveloppe a pu être ajoutée ou modifiée
     await dessinerDepenses();
     return true;
   } finally {
     dep.occupe = false;
   }
+}
+
+// ---------- Enveloppe Vacances ----------
+
+// Les mois proposés : à partir de "debut", 24 mois
+function optionsMoisVacances(debut) {
+  return Array.from({ length: 24 }, (_, i) => { const m = ajouterMois(debut, i); return [m, nomMois(m)]; });
+}
+
+// per : l'enveloppe à modifier (null pour une nouvelle)
+async function feuilleVacances(per) {
+  const premier = per ? moisDe(per.debut) : dep.mois;
+  const debutListe = premier < moisDe(aujourdhui()) ? premier : moisDe(aujourdhui());
+  const champNom = el('input', { id: 'vac-nom', autocomplete: 'off', maxlength: '40',
+    value: per ? per.nom : 'Vacances ' + dep.mois.slice(0, 4) });
+  const debut = menu('vac-debut', optionsMoisVacances(debutListe), premier);
+  const fin = menu('vac-fin', optionsMoisVacances(debutListe), per ? per.fin : premier);
+  const champBudget = el('input', { id: 'vac-budget', inputmode: 'decimal', autocomplete: 'off', placeholder: 'facultatif' });
+  const erreur = el('p', { class: 'erreur', role: 'alert' });
+
+  // Lignes de l'enveloppe (pour savoir si on peut la supprimer, et ce qu'il reste)
+  let lignes = [];
+  if (per) {
+    lignes = await demander(client.from('operations').select('id, montant').eq('personne_id', per.id));
+    if (lignes === null) return;
+  }
+  const reste = lignes.reduce((s, o) => s + o.montant, 0);
+
+  const formulaire = el('form', { class: 'formulaire' },
+    el('p', { class: 'aide', text: 'Une enveloppe qui n\'existe que pendant les mois choisis. Ensuite, elle disparaît de l\'écran, mais son historique est gardé.' }),
+    ...champ('vac-nom', 'Nom', champNom),
+    ...champ('vac-debut', 'Premier mois', debut),
+    ...champ('vac-fin', 'Dernier mois', fin),
+    per ? null : el('div', { class: 'formulaire' }, ...champ('vac-budget', 'Budget (€), versé le premier mois', champBudget)),
+    erreur,
+    el('button', { type: 'submit', class: 'bouton-principal' }, per ? 'Enregistrer' : 'Créer l\'enveloppe'));
+  formulaire.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const nom = champNom.value.trim();
+    if (nom.length < 1 || nom.length > 40) { erreur.textContent = 'Nom obligatoire (40 caractères maximum).'; return; }
+    if (fin.value < debut.value) { erreur.textContent = 'Le dernier mois est avant le premier.'; return; }
+    if (per) {
+      ecrireDepense(client.from('personnes')
+        .update({ nom, debut: debut.value, fin: fin.value }).eq('id', per.id), nom + ' : enregistré');
+      return;
+    }
+    const budget = champBudget.value.trim() === '' ? 0 : lireMontant(champBudget.value);
+    if (budget === null) { erreur.textContent = 'Budget invalide (ex. 1500 ou 1500,50).'; return; }
+    ecrireDepense(client.rpc('creer_enveloppe', { p_nom: nom, p_debut: debut.value, p_fin: fin.value, p_budget: budget }),
+      nom + ' : enveloppe créée');
+  });
+
+  // Ce qu'il reste : le remettre dans l'argent libre (une ligne d'ajustement)
+  const cloture = per && reste !== 0 ? el('section', { class: 'carte formulaire' },
+    el('h3', { text: reste > 0 ? 'Il reste ' + euros(reste) : 'Dépassé de ' + euros(-reste) }),
+    el('p', { class: 'aide', text: 'Tant qu\'il n\'est pas remis à zéro, ce montant compte dans l\'argent déjà promis (onglet Avoirs).' }),
+    el('button', { type: 'button', class: 'bouton-secondaire', onclick: () =>
+      ecrireDepense(client.from('operations').insert({ date: aujourdhui(), montant: -reste, type: 'ajustement', personne_id: per.id, note: 'Clôture de l\'enveloppe' }),
+        per.nom + ' : remise à zéro') },
+      reste > 0 ? 'Remettre le reste dans l\'argent libre' : 'Remettre à zéro')) : null;
+
+  // Supprimer : seulement si l'enveloppe n'a aucune ligne
+  let confirme = false;
+  const supprimer = per && lignes.length === 0 ? el('button', { type: 'button', class: 'bouton-danger', onclick: (e) => {
+    if (!confirme) { confirme = true; e.target.textContent = 'Toucher encore pour supprimer'; return; }
+    ecrireDepense(client.from('personnes').delete().eq('id', per.id), per.nom + ' : supprimée');
+  } }, 'Supprimer l\'enveloppe') : null;
+  const aideSupprimer = per && lignes.length > 0
+    ? el('p', { class: 'aide', text: 'Pour la supprimer, supprime d\'abord ses lignes.' }) : null;
+
+  ouvrirFeuille(per ? per.nom : 'Enveloppe vacances', formulaire, cloture, supprimer, aideSupprimer);
 }

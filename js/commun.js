@@ -158,6 +158,8 @@ function texteErreur(erreur) {
   const m = (erreur && erreur.message) || String(erreur);
   if (/Failed to fetch|NetworkError|Load failed/i.test(m)) return 'Supabase ne répond pas. Réessaie dans un moment.';
   if (/row-level security|permission denied/i.test(m)) return 'Ce compte n\'a pas le droit de faire ça.';
+  if (/duplicate key|unique constraint/i.test(m)) return 'Ce nom (ou cette ligne) existe déjà.';
+  if (/foreign key/i.test(m)) return 'Impossible : des lignes y sont encore liées.';
   return m;
 }
 
