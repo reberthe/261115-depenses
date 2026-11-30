@@ -354,3 +354,51 @@ button.grille-nom { border: none; background: var(--carte); text-align: left; pa
   .personne-haut .badge { display: inline; }
 }
 .personne-report .chiffre { white-space: nowrap; }
+
+/* ---------- Dépenses : vue Maison ---------- */
+.maison { display: grid; grid-template-columns: 440px minmax(0, 1fr); gap: 16px; align-items: start; }
+.maison-liste { padding: 0; overflow: hidden; }
+.maison-haut { padding: 16px 18px 12px; border-bottom: 1px solid var(--trait); }
+.maison-total { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.maison-somme { font-size: 30px; font-weight: 700; }
+.maison-categories { padding: 4px 8px 8px; display: flex; flex-direction: column; }
+.categorie {
+  width: 100%; min-height: 48px; display: grid; grid-template-columns: 120px minmax(0, 1fr) 104px; align-items: center; gap: 10px;
+  border: none; border-radius: 10px; background: none; padding: 0 10px; text-align: left; cursor: pointer; font-size: 15px;
+}
+.categorie[aria-pressed="true"] { background: var(--fonce); color: var(--sur-fonce); font-weight: 600; }
+.categorie-nom { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.barre { height: 8px; border-radius: 999px; background: var(--fond); overflow: hidden; }
+.barre > span { display: block; height: 8px; border-radius: 999px; background: var(--bleu); }
+.categorie[aria-pressed="true"] .barre > span { background: var(--sur-fonce); }
+.categorie-total { text-align: right; }
+.vide-total { color: var(--texte2); }
+.maison-detail { padding: 0; overflow: hidden; }
+.detail-haut { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; padding: 16px 20px 12px; border-bottom: 1px solid var(--trait); }
+.detail-haut h2 { margin: 0; font-size: 24px; }
+.ticket {
+  width: 100%; display: grid; grid-template-columns: 56px minmax(0, 1fr) 150px 110px; gap: 12px; align-items: center;
+  min-height: 48px; padding: 0 20px; border: none; border-bottom: 1px solid var(--trait-leger); background: none;
+  text-align: left; font-size: 15px; cursor: pointer;
+}
+.ticket-titres { min-height: 36px; font-size: 12px; font-weight: 600; color: var(--texte2); cursor: default; }
+.ticket-note { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ticket-moyen { font-size: 13px; color: var(--texte2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ticket-montant { font-weight: 600; white-space: nowrap; }
+.ticket-montant.plus { color: var(--bleu); }
+.detail-bas { padding: 12px 20px; margin: 0; }
+.maison-detail .vide { padding: 32px 20px; }
+
+@media (max-width: 900px) {
+  .maison { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+  .categorie { grid-template-columns: 100px minmax(0, 1fr) 92px; }
+  .ticket { grid-template-columns: 48px minmax(0, 1fr) 96px; }
+  .ticket .ticket-moyen { display: none; }
+}
+@media (max-width: 600px) {
+  .maison { grid-template-columns: minmax(0, 1fr); }
+  .categorie { grid-template-columns: 110px minmax(0, 1fr) 92px; }
+  .ticket { padding: 0 14px; }
+  .detail-haut { padding: 14px; }
+  .detail-haut h2 { font-size: 20px; }
+}
