@@ -1,7 +1,9 @@
 -- 10 : onglet Avoirs, montants de départ. Rejouable.
 -- Pas "security definer" : la fonction tourne avec les droits de la personne connectée (RLS : membres seulement).
 
--- Enregistre tous les montants de départ d'un coup (tout ou rien), datés du jour de départ de l'appli.
+-- Enregistre tous les montants de départ d'un coup (tout ou rien).
+-- Ils sont datés de la VEILLE du départ (ex. 30/11 pour un départ le 1/12) : ce sont les soldes au matin
+-- du premier jour. Ainsi ils comptent dès qu'on les tape, et apparaissent comme « report » du premier mois.
 --   p_comptes   : [{"id": 1, "montant": 123456}, …]  solde de chaque compte, poche ou bon (négatif possible)
 --   p_personnes : [{"id": 1, "montant": -35144}, …]  report de chaque enveloppe ou carnet de dettes
 --                 (enveloppe : + il reste, − dépassé ; dette : − la personne te doit, + tu lui dois)
@@ -11,7 +13,7 @@ create or replace function public.enregistrer_departs(p_comptes jsonb, p_personn
 returns integer
 language plpgsql set search_path = '' as $$
 declare
-  v_date date := (select p.date_depart from public.parametres p where p.id = 1);
+  v_date date := (select p.date_depart - 1 from public.parametres p where p.id = 1);
   v_n integer := 0;
   r record;
 begin
@@ -47,9 +49,20 @@ begin
 end;
 $$;
 
+-- Départs déjà tapés avec l'ancienne version (datés du jour de départ) : ramenés à la veille
+update public.operations o set date = p.date_depart - 1
+from public.parametres p where p.id = 1 and o.type = 'depart' and o.date = p.date_depart;
+update public.reserve_ajustements r set date = p.date_depart - 1
+from public.parametres p where p.id = 1 and r.type = 'depart' and r.date = p.date_depart;
+
 revoke all on function public.enregistrer_departs(jsonb, jsonb, bigint) from public, anon;
 grant execute on function public.enregistrer_departs(jsonb, jsonb, bigint) to authenticated;
 
--- Vérification : la fonction existe
-select count(*) as fonction from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-where n.nspname = 'public' and p.proname = 'enregistrer_departs';
+-- Vérification : la fonction existe, et où en sont les montants de départ
+select
+  (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public' and p.proname = 'enregistrer_departs') as fonction,
+  (select to_char(date_depart, 'DD/MM/YYYY') from public.parametres where id = 1) as date_depart,
+  (select count(*) from public.operations where type = 'depart') as departs,
+  (select string_agg(distinct to_char(date, 'DD/MM/YYYY'), ', ') from public.operations where type = 'depart') as dates_des_departs,
+  (select coalesce(sum(montant), 0) / 100.0 from public.reserve_ajustements where type = 'depart') as reserve_de_depart;
