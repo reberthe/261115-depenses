@@ -102,7 +102,7 @@ begin
   r := pg_temp.en_tant_que(v_intrus, 'select creer_automatismes()::text');
   insert into resultats (test, ok, obtenu) values ('compte de test : automatismes sans effet', r = '0', r);
 
-  -- Modifier les charges (07), créer une enveloppe (08), montants de départ (10), placements (11) : refusé au compte de test et au visiteur
+  -- Modifier les charges (07), créer une enveloppe (08), montants de départ (10), placements (11), compteurs (12) : refusé au compte de test et au visiteur
   foreach t in array array[
     format('select changer_prevu(%s, date_trunc(%L, current_date)::date, 1)::text', v_charge, 'month'),
     format('select changer_mois(%s, date_trunc(%L, current_date)::date, 1)::text', v_charge, 'month'),
@@ -115,7 +115,8 @@ begin
     format('select enregistrer_departs(%L::jsonb, %L::jsonb, 0)::text', '[]', '[]'),
     format('select ajouter_mouvement_placement((select min(id) from public.placements), current_date, 100, null, null)::text'),
     format('select supprimer_mouvement_placement((select min(id) from public.placements_mouvements))::text'),
-    format('select enregistrer_valeurs_placements(current_date, %L::jsonb)::text', '[{"id": 1, "valeur": 1, "frais": 0}]')]
+    format('select enregistrer_valeurs_placements(current_date, %L::jsonb)::text', '[{"id": 1, "valeur": 1, "frais": 0}]'),
+    format('select enregistrer_releves(current_date, %L::jsonb)::text', '[{"id": 1, "valeur": 1}]')]
   loop
     r := pg_temp.en_tant_que(v_intrus, t);
     insert into resultats (test, ok, obtenu) values ('compte de test : refusé → ' || split_part(substr(t, 8), '(', 1), r = 'ERREUR', r);
