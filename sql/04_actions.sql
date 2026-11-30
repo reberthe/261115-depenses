@@ -2,13 +2,15 @@
 -- Les actions qui écrivent à plusieurs endroits d'un coup : tout réussit, ou rien n'est écrit.
 -- Rejouable sans erreur. Elles s'exécutent avec les droits de la personne connectée (règles d'accès comprises).
 
--- Payer une charge fixe pour un mois : la case passe à « payé » et une ligne sort du compte de prélèvement.
+-- Payer une charge fixe pour un mois : la case passe à « payé » et une ligne sort du compte de prélèvement
+-- (ou s'ajoute au relevé de la carte, si la charge est payée par carte).
 create or replace function public.payer_charge(p_charge_id bigint, p_mois date, p_montant bigint,
                                                p_date date default null)
 returns bigint
 language plpgsql set search_path = '' as $$
 declare
   v_compte bigint;
+  v_carte bigint;
   v_nom text;
   v_case bigint;
   v_operation bigint;
@@ -17,8 +19,9 @@ begin
   if p_montant is null or p_montant <= 0 then
     raise exception 'Montant invalide';
   end if;
-  select ch.compte_id, ch.nom into v_compte, v_nom from public.charges ch where ch.id = p_charge_id;
-  if v_compte is null then
+  select ch.compte_id, ch.carte_id, ch.nom into v_compte, v_carte, v_nom
+  from public.charges ch where ch.id = p_charge_id;
+  if v_nom is null then
     raise exception 'Charge introuvable';
   end if;
 
@@ -32,8 +35,8 @@ begin
     raise exception 'Ce mois est déjà payé';
   end if;
 
-  insert into public.operations (date, montant, type, compte_id, charge_mois_id, note)
-  values (v_date, -p_montant, 'fixe', v_compte, v_case, v_nom)
+  insert into public.operations (date, montant, type, compte_id, carte_id, charge_mois_id, note)
+  values (v_date, -p_montant, 'fixe', v_compte, v_carte, v_case, v_nom)
   returning id into v_operation;
   return v_operation;
 end;

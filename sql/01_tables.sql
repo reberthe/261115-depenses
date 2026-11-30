@@ -96,15 +96,26 @@ create table if not exists public.charges (
   echeance_type text not null check (echeance_type in ('jour', 'mois', 'libre')),
   echeance_jour smallint check (echeance_jour between 1 and 31),
   echeance_mois smallint check (echeance_mois between 1 and 12),
-  compte_id bigint not null references public.comptes (id),
+  compte_id bigint references public.comptes (id),
   fin date check (fin is null or extract(day from fin) = 1), -- 1er mois où la charge n'existe plus
-  ordre integer not null default 0,
-  constraint echeance_coherente check (
-    (echeance_type = 'jour' and echeance_jour is not null and echeance_mois is null)
-    or (echeance_type = 'mois' and echeance_mois is not null)
-    or (echeance_type = 'libre' and echeance_jour is null and echeance_mois is null)
-  )
+  ordre integer not null default 0
 );
+
+-- Types : 'jour' = prélevée chaque mois (jour facultatif, seulement pour le rappel) ;
+--         'mois' = annuelle, mise de côté, payée un mois connu ;
+--         'libre' = mise de côté, payée quand il faut (sans date).
+alter table public.charges drop constraint if exists echeance_coherente;
+alter table public.charges add constraint echeance_coherente check (
+  (echeance_type = 'jour' and echeance_mois is null)
+  or (echeance_type = 'mois' and echeance_mois is not null)
+  or (echeance_type = 'libre' and echeance_jour is null and echeance_mois is null)
+);
+
+-- Payée par un compte (prélèvement) OU par une carte (ex. Netflix via PayPal sur la Visa)
+alter table public.charges alter column compte_id drop not null;
+alter table public.charges add column if not exists carte_id bigint references public.cartes (id);
+alter table public.charges drop constraint if exists charge_payee_par;
+alter table public.charges add constraint charge_payee_par check (num_nonnulls(compte_id, carte_id) = 1);
 
 -- Montant prévu par mois, à partir d'un mois donné (« à partir de ce mois »)
 create table if not exists public.charges_prevu (
@@ -166,37 +177,40 @@ create table if not exists public.operations (
   cree_par uuid default auth.uid() references auth.users (id) on delete set null,
   cree_le timestamptz not null default now(),
   modifie_le timestamptz not null default now(),
-  constraint operation_coherente check (
-    case type
-      -- Onglet Dépenses : payé par un compte/une poche OU une carte, pour une personne OU une catégorie
-      when 'depense' then num_nonnulls(compte_id, carte_id) = 1
-        and num_nonnulls(personne_id, categorie_id) = 1 and source_id is null
-      -- Onglet Rentrées : arrive sur un compte, avec une source ou une note (rentrée ponctuelle)
-      when 'rentree' then compte_id is not null and carte_id is null and montant > 0
-        and personne_id is null and categorie_id is null and num_nonnulls(source_id, note) >= 1
-      -- Virement ou retrait : deux lignes liées par le même groupe
-      when 'virement' then compte_id is not null and carte_id is null and groupe is not null
-        and num_nonnulls(personne_id, categorie_id, source_id) = 0
-      when 'retrait' then compte_id is not null and carte_id is null and groupe is not null
-        and num_nonnulls(personne_id, categorie_id, source_id) = 0
-      -- Fixe payé : toujours lié à sa case de la grille
-      when 'fixe' then compte_id is not null and carte_id is null and charge_mois_id is not null and montant < 0
-        and num_nonnulls(personne_id, categorie_id, source_id) = 0
-      -- Débit du relevé Visa sur le compte
-      when 'debit_visa' then compte_id is not null and carte_id is not null and releve is not null and montant < 0
-        and num_nonnulls(personne_id, categorie_id, source_id) = 0
-      -- Argent de poche versé dans une enveloppe (aucun compte ne bouge)
-      when 'versement' then personne_id is not null and compte_id is null and carte_id is null and montant > 0
-        and num_nonnulls(categorie_id, source_id) = 0
-      -- Montant de départ ou ajustement : sur un compte OU une personne
-      else num_nonnulls(compte_id, personne_id) = 1 and carte_id is null
-        and num_nonnulls(categorie_id, source_id) = 0
-    end
-  ),
   check (statut = 'confirme' or type in ('rentree', 'debit_visa')),
   check (nature is null or type = 'rentree'),
   check (releve is null or carte_id is not null),
   check (charge_mois_id is null or type = 'fixe')
+);
+
+-- Cohérence de chaque ligne selon son type (dans un alter pour pouvoir la changer en relançant le script)
+alter table public.operations drop constraint if exists operation_coherente;
+alter table public.operations add constraint operation_coherente check (
+  case type
+    -- Onglet Dépenses : payé par un compte/une poche OU une carte, pour une personne OU une catégorie
+    when 'depense' then num_nonnulls(compte_id, carte_id) = 1
+      and num_nonnulls(personne_id, categorie_id) = 1 and source_id is null
+    -- Onglet Rentrées : arrive sur un compte, avec une source ou une note (rentrée ponctuelle)
+    when 'rentree' then compte_id is not null and carte_id is null and montant > 0
+      and personne_id is null and categorie_id is null and num_nonnulls(source_id, note) >= 1
+    -- Virement ou retrait : deux lignes liées par le même groupe
+    when 'virement' then compte_id is not null and carte_id is null and groupe is not null
+      and num_nonnulls(personne_id, categorie_id, source_id) = 0
+    when 'retrait' then compte_id is not null and carte_id is null and groupe is not null
+      and num_nonnulls(personne_id, categorie_id, source_id) = 0
+    -- Fixe payé : toujours lié à sa case de la grille, payé par un compte OU une carte
+    when 'fixe' then num_nonnulls(compte_id, carte_id) = 1 and charge_mois_id is not null and montant < 0
+      and num_nonnulls(personne_id, categorie_id, source_id) = 0
+    -- Débit du relevé Visa sur le compte
+    when 'debit_visa' then compte_id is not null and carte_id is not null and releve is not null and montant < 0
+      and num_nonnulls(personne_id, categorie_id, source_id) = 0
+    -- Argent de poche versé dans une enveloppe (aucun compte ne bouge)
+    when 'versement' then personne_id is not null and compte_id is null and carte_id is null and montant > 0
+      and num_nonnulls(categorie_id, source_id) = 0
+    -- Montant de départ ou ajustement : sur un compte OU une personne
+    else num_nonnulls(compte_id, personne_id) = 1 and carte_id is null
+      and num_nonnulls(categorie_id, source_id) = 0
+  end
 );
 
 create index if not exists operations_date on public.operations (date);
@@ -318,7 +332,7 @@ begin
 end;
 $$;
 
--- Relevé Visa rempli par la base d'après la date : jusqu'au jour de fin inclus → relevé du mois, sinon du mois suivant.
+-- Relevé Visa rempli par la base d'après la date (dépenses et fixes payés par carte) : jusqu'au jour de fin inclus → relevé du mois, sinon du mois suivant.
 -- On peut le changer à la main ; il est recalculé si la date ou la carte change.
 create or replace function prive.remplir_releve() returns trigger
 language plpgsql set search_path = '' as $$
@@ -326,7 +340,7 @@ declare
   v_mode text;
   v_jour_fin smallint;
 begin
-  if new.type <> 'depense' or new.carte_id is null then
+  if new.type not in ('depense', 'fixe') or new.carte_id is null then
     if new.type <> 'debit_visa' then new.releve := null; end if;
     return new;
   end if;

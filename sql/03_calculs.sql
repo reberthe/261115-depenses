@@ -27,7 +27,7 @@ union all
 select o.id, c.compte_debit_id, o.date + c.delai_jours, o.montant, o.type, o.note
 from public.operations o
 join public.cartes c on c.id = o.carte_id
-where o.statut = 'confirme' and o.type = 'depense' and c.mode = 'differe';
+where o.statut = 'confirme' and o.type in ('depense', 'fixe') and c.mode = 'differe';
 
 -- Solde de chaque compte, poche ou bon aujourd'hui
 create or replace view public.v_soldes_comptes with (security_invoker = true) as
@@ -71,7 +71,8 @@ select ch.id as charge_id, ch.nom, ch.groupe, ch.ordre, ch.echeance_type, ch.ech
        coalesce(cm.etat, 'cote') as etat,
        cm.id as charge_mois_id,
        cm.date_paiement,
-       (ch.echeance_type = 'mois' and extract(month from m.mois) = ch.echeance_mois) as mois_echeance
+       (ch.echeance_type = 'mois' and extract(month from m.mois) = ch.echeance_mois) as mois_echeance,
+       ch.carte_id -- ajoutée à la fin : une vue existante ne peut gagner des colonnes qu'à la fin
 from public.charges ch
 cross join public.v_mois m
 left join public.charges_mois cm on cm.charge_id = ch.id and cm.mois = m.mois
@@ -112,7 +113,7 @@ with cartes_r as (
 achats as (
   select o.carte_id, o.releve, sum(-o.montant)::bigint as total, count(*)::int as nb
   from public.operations o
-  where o.type = 'depense' and o.releve is not null and o.statut = 'confirme'
+  where o.type in ('depense', 'fixe') and o.releve is not null and o.statut = 'confirme'
   group by o.carte_id, o.releve
 )
 select c.id as carte_id, c.nom as carte, c.compte_debit_id, a.releve, a.total, a.nb,
@@ -135,7 +136,7 @@ select c.id as carte_id, c.nom as carte,
        max(o.date + c.delai_jours) as jusqu_au
 from public.cartes c
 left join public.operations o
-  on o.carte_id = c.id and o.type = 'depense' and o.statut = 'confirme'
+  on o.carte_id = c.id and o.type in ('depense', 'fixe') and o.statut = 'confirme'
  and o.date <= prive.aujourdhui() and o.date + c.delai_jours > prive.aujourdhui()
 where c.mode = 'differe'
 group by c.id;
