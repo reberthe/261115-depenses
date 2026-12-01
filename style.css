@@ -324,7 +324,7 @@ button.grille-nom { border: none; background: var(--carte); text-align: left; pa
 .personne-bas { border-top: 2px solid var(--trait); padding: 10px 14px 12px; display: flex; flex-direction: column; gap: 2px; }
 .personne-etiquette { font-size: 13px; color: var(--texte2); }
 .personne-solde { font-size: 22px; font-weight: 700; }
-.personne-solde.alerte { color: var(--orange-texte); }
+.personne-solde.alerte { color: var(--erreur); } /* quelqu'un te doit, ou enveloppe dépassée : en rouge */
 .dep-choix { display: none; }
 
 .dep-formulaire { gap: 14px; }
