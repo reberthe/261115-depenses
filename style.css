@@ -15,6 +15,7 @@
   --fonce: #1C1C1E;
   --sur-fonce: #FFFFFF;
   --erreur: #B3261E;
+  --erreur-fond: #FDECEA;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -32,6 +33,7 @@
     --fonce: #F2F2F7;
     --sur-fonce: #1C1C1E;
     --erreur: #FF6B60;
+    --erreur-fond: #3A1614;
   }
 }
 
@@ -307,7 +309,7 @@ button.grille-nom { border: none; background: var(--carte); text-align: left; pa
 .personne-haut h2 { margin: 0; font-size: 17px; }
 .badge { font-size: 12px; font-weight: 600; border-radius: 999px; padding: 3px 9px; }
 .badge.enveloppe { color: var(--bleu); background: var(--fond); }
-.badge.dette { color: var(--orange-texte); background: var(--orange-fond); }
+.badge.dette { color: var(--erreur); background: var(--erreur-fond); } /* dettes en rouge (demande de Régine) */
 .personne-report { display: flex; justify-content: space-between; gap: 6px; padding: 8px 14px; background: var(--fond); font-size: 13px; color: var(--texte2); }
 .personne-lignes { padding: 0 6px; }
 .personne-vide { padding: 10px 8px; }
