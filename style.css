@@ -266,12 +266,22 @@ button:disabled { opacity: 0.5; cursor: default; }
 .grille-total.bleu { color: var(--bleu); }
 .grille-total.orange { color: var(--orange-texte); }
 .grille-total .prevision { color: var(--texte2); font-style: italic; }
+/* Fixes, vue Année : une colonne « Réserve » au bout de la grille */
+.grille.fixes-grille { min-width: 1140px; }
+.grille-ligne.fixes-ligne { grid-template-columns: 180px 76px 88px repeat(12, minmax(0, 1fr)) 72px; }
+.grille-reserve { font-size: 13px; font-weight: 600; text-align: right; }
+.grille-reserve.negatif, .ligne-reserve.negatif, .payer-reserve.negatif { color: var(--erreur); }
+.grille-reserve.prevision { color: var(--texte2); font-style: italic; }
+.ligne-reserve { font-size: 12px; color: var(--texte2); }
+.payer-reserve { margin: 0; font-weight: 600; }
 /* Le nom de la charge reste visible quand on fait défiler les mois */
 .grille-ligne > :first-child { position: sticky; left: 0; background: var(--carte); z-index: 1; }
 @media (max-width: 600px) {
   .grille { min-width: 860px; }
   .grille-ligne { grid-template-columns: 130px repeat(12, minmax(0, 1fr)); }
   .grille-ligne > :nth-child(2), .grille-ligne > :nth-child(3) { display: none; }
+  .grille.fixes-grille { min-width: 920px; }
+  .grille-ligne.fixes-ligne { grid-template-columns: 130px repeat(12, minmax(0, 1fr)) 64px; }
 }
 .grille-groupe { position: sticky; left: 0; width: max-content; background: var(--carte); }
 
