@@ -238,7 +238,7 @@ const MOIS_COURTS = ['Janv', 'Févr', 'Mars', 'Avr', 'Mai', 'Juin', 'Juil', 'Ao�
 
 // 26540 → "265" (euros arrondis : la grille doit rester lisible)
 function eurosRonds(centimes) {
-  return Math.round(centimes / 100).toLocaleString('fr-BE');
+  return Math.round(centimes / 100).toLocaleString(FORMAT_NOMBRE);
 }
 
 function texteEcheanceCourt(c) {

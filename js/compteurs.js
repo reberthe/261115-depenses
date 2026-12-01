@@ -17,14 +17,14 @@ ONGLETS.compteurs = {
   }
 };
 
-// "1 004,5" ou "4633.26" → 1004.5 ; sinon null (3 décimales au plus)
+// "1.004,5", "81.237" ou "4633.26" → 1004.5, 81237, 4633.26 ; sinon null (3 décimales au plus)
 function lireIndex(texte) {
-  const propre = String(texte).trim().replace(/[\s  ]/g, '').replace(',', '.');
-  if (!/^\d{1,11}(\.\d{1,3})?$/.test(propre)) return null;
+  const propre = nombreTape(texte);
+  if (propre === null || !/^\d{1,11}(\.\d{1,3})?$/.test(propre)) return null;
   return Number(propre);
 }
 function nombre(x, decimales = 3) {
-  return Number(x).toLocaleString('fr-BE', { maximumFractionDigits: decimales });
+  return Number(x).toLocaleString(FORMAT_NOMBRE, { maximumFractionDigits: decimales });
 }
 function signeNombre(x, decimales = 3) {
   return (x >= 0 ? '+ ' : '− ') + nombre(Math.abs(x), decimales);
@@ -89,7 +89,7 @@ async function dessinerMoisCompteurs(c, choix, compteurs, conso) {
     const derniers = conso.filter((r) => r.compteur_id === x.id && r.date < date && r.par_jour !== null && !r.anomalie).slice(-3);
     const habituel = derniers.length ? derniers.reduce((s, r) => s + Number(r.par_jour), 0) / derniers.length : null;
     const saisie = el('input', { id: 'cpt-' + x.id, inputmode: 'decimal', autocomplete: 'off', class: 'a-droite cpt-saisie',
-      placeholder: 'à taper', value: ici ? nombre(ici.valeur).replace(/ | /g, ' ') : '' });
+      placeholder: 'à taper', value: ici ? String(Number(ici.valeur)).replace('.', ',') : '' });
     return { x, avant, ici, habituel, saisie, nouveau: ici ? ici.nouveau_compteur : false };
   });
 

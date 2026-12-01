@@ -7,15 +7,35 @@ const ONGLETS = {};
 
 // ---------- Montants (toujours en centimes dans la base) ----------
 
+// Format des nombres : point des milliers, virgule décimale ("1.234,56 €"), comme Régine l'écrit
+const FORMAT_NOMBRE = 'de-DE';
+
 // 1240 → "12,40 €"
 function euros(centimes) {
-  return (centimes / 100).toLocaleString('fr-BE', { style: 'currency', currency: 'EUR' });
+  return (centimes / 100).toLocaleString(FORMAT_NOMBRE, { style: 'currency', currency: 'EUR' });
 }
 
-// "12,40" ou "12.40" ou "1 234,5" → 1240 / 123450 ; sinon null
+// Nettoie un nombre tapé : enlève les espaces et les points des milliers, met un point décimal.
+// "1.234,56" → "1234.56" ; "1234,5" → "1234.5" ; "12.40" → "12.40" ; "1.234" → "1234" ; sinon null.
+// Un point suivi d'exactement 3 chiffres (et rien après) est un point des milliers.
+function nombreTape(texte) {
+  const propre = String(texte).trim().replace(/[\s\u00a0\u202f]/g, '');
+  const morceaux = propre.split(',');
+  if (morceaux.length > 2) return null;
+  let entier = morceaux[0];
+  const decimales = morceaux.length === 2 ? morceaux[1] : null;
+  if (decimales !== null || /^\d{1,3}(\.\d{3})+$/.test(entier)) {
+    if (!/^\d{1,3}(\.\d{3})*$/.test(entier) && !/^\d+$/.test(entier)) return null; // points mal placés
+    entier = entier.replace(/\./g, '');
+  }
+  if (decimales !== null && !/^\d+$/.test(decimales)) return null;
+  return decimales !== null ? entier + '.' + decimales : entier;
+}
+
+// "12,40", "12.40", "1.234,56" ou "1 234,5" → centimes (1240, 123456, 123450) ; sinon null (2 décimales au plus)
 function lireMontant(texte) {
-  const propre = String(texte).trim().replace(/[\s  ]/g, '').replace(',', '.');
-  if (!/^\d{1,9}(\.\d{1,2})?$/.test(propre)) return null;
+  const propre = nombreTape(texte);
+  if (propre === null || !/^\d{1,9}(\.\d{1,2})?$/.test(propre)) return null;
   return Math.round(parseFloat(propre) * 100);
 }
 
@@ -29,7 +49,7 @@ function lireMontantSigne(texte) {
 
 // 1240 → "12,40" (pour remplir un champ)
 function montantPourChamp(centimes) {
-  return (centimes / 100).toLocaleString('fr-BE', { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false });
+  return (centimes / 100).toLocaleString(FORMAT_NOMBRE, { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false });
 }
 
 // ---------- Dates (date du jour à Bruxelles, au format "AAAA-MM-JJ") ----------

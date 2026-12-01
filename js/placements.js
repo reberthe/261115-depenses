@@ -3,7 +3,7 @@
 
 async function dessinerPlacements(c, choix) {
   if (!av.annee) av.annee = Number(aujourdhui().slice(0, 4));
-  const premiere = Number(av.depart.slice(0, 4));
+  const premiere = Number(av.depart.slice(0, 4)) - 1; // l'année d'avant le départ, pour l'historique
   const derniere = Number(aujourdhui().slice(0, 4)) + 1;
   const selecteur = el('div', { class: 'selecteur-mois' },
     el('button', { type: 'button', class: 'bouton-icone', 'aria-label': 'Année précédente', disabled: av.annee <= premiere,
@@ -118,7 +118,7 @@ async function dessinerPlacements(c, choix) {
 
 async function feuilleValeurs(placements) {
   const moisCourant = moisDe(aujourdhui());
-  const premier = moisDe(av.depart) < ajouterMois(moisCourant, -12) ? ajouterMois(moisCourant, -12) : ajouterMois(moisDe(av.depart), -1);
+  const premier = (Number(moisCourant.slice(0, 4)) - 1) + '-01-01'; // depuis janvier de l'année d'avant (pour compléter)
   const options = [];
   for (let m = moisCourant; m >= premier; m = ajouterMois(m, -1)) options.push([m, nomMois(m)]);
   // Toutes les valeurs utiles (jusqu'à un an avant le premier mois proposé, pour « le mois d'avant »)
