@@ -417,6 +417,8 @@ button.grille-nom { border: none; background: var(--carte); text-align: left; pa
 .poche-solde { font-size: 22px; font-weight: 700; }
 .poche-total { border: 1.5px dashed var(--trait); border-radius: 16px; cursor: default; }
 .poches-actions { margin: 0 0 16px; }
+.poche-detail .detail-haut { flex-wrap: wrap; } /* sur iPhone, « Retirer cette poche » passe dessous */
+.poche-detail .detail-haut > div { flex: 1 1 240px; }
 .poches { display: grid; grid-template-columns: minmax(0, 1fr) 440px; gap: 16px; align-items: start; }
 .poche-detail { padding: 0; overflow: hidden; }
 .poche-detail h2 { margin: 0; font-size: 20px; }
