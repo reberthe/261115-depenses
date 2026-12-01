@@ -320,13 +320,12 @@ async function feuilleLignesCompte(compte, depuis) {
 // ---------- Montants de départ ----------
 
 async function feuilleDeparts() {
-  const [comptes, personnes, departs, reserve] = await Promise.all([
+  const [comptes, personnes, departs] = await Promise.all([
     demander(client.from('comptes').select('id, nom, type, actif').order('ordre').order('id')),
     demander(client.from('personnes').select('id, nom, type').order('ordre').order('id')),
-    demander(client.from('operations').select('compte_id, personne_id, montant').eq('type', 'depart')),
-    demander(client.from('reserve_ajustements').select('montant').eq('type', 'depart'))
+    demander(client.from('operations').select('compte_id, personne_id, montant').eq('type', 'depart'))
   ]);
-  if ([comptes, personnes, departs, reserve].includes(null)) return;
+  if ([comptes, personnes, departs].includes(null)) return;
   const valeur = (cle, id) => { const d = departs.find((x) => x[cle] === id); return d ? d.montant : 0; };
   const champs = { comptes: [], personnes: [] };
   const erreur = el('p', { class: 'erreur', role: 'alert' });
@@ -346,8 +345,6 @@ async function feuilleDeparts() {
     champs.personnes.push({ x, input, sens });
     return el('div', { class: 'depart-ligne' }, el('label', { for: 'dep-p-' + x.id, text: x.nom }), sens, input);
   };
-  const champReserve = el('input', { id: 'dep-reserve', inputmode: 'decimal', autocomplete: 'off', class: 'a-droite', placeholder: '0',
-    value: reserve.length ? montantPourChamp(reserve[0].montant) : '' });
   const actifs = comptes.filter((x) => x.actif || valeur('compte_id', x.id) !== 0);
 
   const formulaire = el('form', { class: 'formulaire' },
@@ -358,8 +355,7 @@ async function feuilleDeparts() {
       el('p', { class: 'aide', text: 'Le report de chacun au départ (comme la ligne « Report » de l\'Excel).' }),
       ...personnes.map(lignePersonne)),
     el('section', { class: 'carte formulaire' }, el('h3', { text: 'Réserve des fixes' }),
-      el('p', { class: 'aide', text: 'Tout l\'argent déjà mis de côté pour les fixes, le jour du départ.' }),
-      el('div', { class: 'depart-ligne' }, el('label', { for: 'dep-reserve', text: 'Réserve' }), champReserve)),
+      el('p', { class: 'aide', text: 'Elle se tape maintenant charge par charge : onglet Fixes → « Réserve de départ ».' })),
     erreur, el('button', { type: 'submit', class: 'bouton-principal' }, 'Enregistrer les montants de départ'));
 
   formulaire.addEventListener('submit', (e) => {
@@ -378,9 +374,8 @@ async function feuilleDeparts() {
       if (m === null) { erreur.textContent = x.nom + ' : montant invalide (ex. 351,44).'; return; }
       pPersonnes.push({ id: x.id, montant: m * Number(sens.value) });
     }
-    const r = lire(champReserve, false);
-    if (r === null) { erreur.textContent = 'Réserve : montant invalide (ex. 8650).'; return; }
-    ecrireAvoirs(client.rpc('enregistrer_departs', { p_comptes: pComptes, p_personnes: pPersonnes, p_reserve: r }),
+    // p_reserve null : la réserve des fixes n'est plus touchée ici (elle se tape par charge, dans Fixes)
+    ecrireAvoirs(client.rpc('enregistrer_departs', { p_comptes: pComptes, p_personnes: pPersonnes, p_reserve: null }),
       'Montants de départ enregistrés');
   });
   ouvrirFeuille('Montants de départ', formulaire);
