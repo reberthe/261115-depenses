@@ -152,7 +152,8 @@ create table if not exists public.reserve_ajustements (
   cree_le timestamptz not null default now(),
   modifie_le timestamptz not null default now()
 );
-create unique index if not exists reserve_un_seul_depart on public.reserve_ajustements (type) where type = 'depart';
+-- Un seul départ par charge : index « reserve_un_depart_par_charge », créé dans 13_reserve_charges.sql
+-- (l'ancien index « un seul départ en tout » est supprimé là-bas).
 
 -- ============ Le grand livre : tout ce qui bouge de l'argent ============
 -- montant > 0 : entrée ; montant < 0 : sortie.

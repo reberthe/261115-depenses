@@ -72,7 +72,8 @@ select ch.id as charge_id, ch.nom, ch.groupe, ch.ordre, ch.echeance_type, ch.ech
        cm.id as charge_mois_id,
        cm.date_paiement,
        (ch.echeance_type = 'mois' and extract(month from m.mois) = ch.echeance_mois) as mois_echeance,
-       ch.carte_id -- ajoutée à la fin : une vue existante ne peut gagner des colonnes qu'à la fin
+       ch.carte_id, -- ajoutée à la fin : une vue existante ne peut gagner des colonnes qu'à la fin
+       pr.montant::bigint as prevu -- le montant prévu du mois, même quand la case est payée à un autre montant
 from public.charges ch
 cross join public.v_mois m
 left join public.charges_mois cm on cm.charge_id = ch.id and cm.mois = m.mois
@@ -86,7 +87,9 @@ where (ch.fin is null or m.mois < ch.fin)
 
 -- Réserve des fixes = départ et ajustements
 --   + tout ce qui est « mis de côté » jusqu'au mois en cours
---   − les charges annuelles ou « quand il faut » déjà payées.
+--   + pour une charge annuelle ou « quand il faut », le prévu du mois où la facture est payée
+--     (ce mois-là aussi, on met de côté : 12 mois de 220 € paient une facture de 2 640 €)
+--   − les factures payées (charges annuelles ou « quand il faut »).
 -- (Une charge mensuelle payée sort simplement de la réserve, puisqu'elle n'est plus « mise de côté ».)
 create or replace view public.v_reserve_fixes with (security_invoker = true) as
 select (
@@ -94,6 +97,8 @@ select (
               where r.date <= prive.aujourdhui()), 0)
   + coalesce((select sum(g.montant) from public.v_charges_grille g
               where g.etat = 'cote' and g.mois <= date_trunc('month', prive.aujourdhui())), 0)
+  + coalesce((select sum(g.prevu) from public.v_charges_grille g
+              where g.etat = 'paye' and g.echeance_type <> 'jour' and g.mois <= date_trunc('month', prive.aujourdhui())), 0)
   - coalesce((select sum(g.montant) from public.v_charges_grille g
               where g.etat = 'paye' and g.echeance_type <> 'jour' and g.date_paiement <= prive.aujourdhui()), 0)
   )::bigint as reserve;
