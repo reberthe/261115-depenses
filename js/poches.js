@@ -4,9 +4,11 @@
 async function dessinerPoches(c, entete, suivant) {
   const listes = await listesDepenses();
   if (!listes) return;
-  const poches = listes.comptes.filter((x) => x.type !== 'banque' && x.actif);
+  // Les poches d'abord, puis les bons d'achat
+  const poches = [...listes.comptes.filter((x) => x.type === 'poche' && x.actif), ...listes.comptes.filter((x) => x.type === 'bon' && x.actif)];
+  const boutonNouvelle = el('button', { type: 'button', class: 'bouton-secondaire', onclick: () => feuilleNouvellePoche(listes) }, '+ Poche');
   if (poches.length === 0) {
-    remplir(c, entete, el('p', { class: 'vide', text: 'Aucune poche.' }));
+    remplir(c, entete, el('div', { class: 'boutons poches-actions' }, boutonNouvelle), el('p', { class: 'vide', text: 'Aucune poche.' }));
     return;
   }
   if (!dep.poche) dep.poche = Number(lireMemoire('depenses_poche')) || null;
@@ -55,7 +57,8 @@ async function dessinerPoches(c, entete, suivant) {
 
   const actions = el('div', { class: 'boutons poches-actions' },
     el('button', { type: 'button', class: 'bouton-secondaire', onclick: () => feuilleTransfert('retrait', listes, choisie) }, 'Retrait au distributeur'),
-    el('button', { type: 'button', class: 'bouton-secondaire', onclick: () => feuilleTransfert('transfert', listes, choisie) }, 'Transfert'));
+    el('button', { type: 'button', class: 'bouton-secondaire', onclick: () => feuilleTransfert('transfert', listes, choisie) }, 'Transfert'),
+    boutonNouvelle);
 
   // Mouvements de la poche choisie
   const report = soldeDe(choisie.id, dep.mois);
@@ -63,7 +66,8 @@ async function dessinerPoches(c, entete, suivant) {
     el('div', { class: 'detail-haut' },
       el('div', {},
         el('h2', { text: choisie.nom + ' · ' + nomDuMois(Number(dep.mois.slice(5, 7))) }),
-        el('div', { class: 'aide', text: 'Chaque ligne vient d\'une dépense, d\'une rentrée, d\'un retrait ou d\'un transfert.' }))),
+        el('div', { class: 'aide', text: 'Chaque ligne vient d\'une dépense, d\'une rentrée, d\'un retrait ou d\'un transfert.' })),
+      el('button', { type: 'button', class: 'bouton-secondaire petit', onclick: () => feuilleRetirerPoche(choisie) }, 'Retirer cette poche')),
     el('div', { class: 'ticket ticket-fixe' },
       el('span', { class: 'aide chiffre', text: '' }),
       el('span', { class: 'ticket-note', text: 'Report ' + deMois(ajouterMois(dep.mois, -1)) }),
@@ -161,6 +165,58 @@ function feuilleSupprimerTransfert(o, pour) {
     el('section', { class: 'carte formulaire' },
       el('p', { style: 'margin:0', text: euros(Math.abs(o.montant)) + ' · ' + pour + ' · le ' + jourCourt(o.date) }),
       el('p', { class: 'aide', text: 'Pour le corriger : supprime-le, puis refais-le avec le bon montant.' })),
+    bouton);
+}
+
+// ---------- Ajouter ou retirer une poche ----------
+
+function feuilleNouvellePoche(listes) {
+  const champNom = el('input', { id: 'po-nom', autocomplete: 'off', maxlength: '60', placeholder: 'ex. Liquide vacances' });
+  const choixType = menu('po-type', [['poche', 'Poche'], ['bon', 'Bon d\'achat']], 'poche');
+  const caseLibre = el('input', { type: 'checkbox', id: 'po-libre', checked: true });
+  const erreur = el('p', { class: 'erreur', role: 'alert' });
+  const formulaire = el('form', { class: 'formulaire' },
+    ...champ('po-nom', 'Nom', champNom), ...champ('po-type', 'Sorte', choixType),
+    el('label', { class: 'case-a-cocher' }, caseLibre, 'Compte dans l\'argent libre'),
+    el('p', { class: 'aide', text: 'L\'argent déjà dedans se tape dans Avoirs → « Montants de départ », ou s\'ajoute avec un transfert.' }),
+    erreur, el('button', { type: 'submit', class: 'bouton-principal' }, 'Ajouter'));
+  formulaire.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const nom = champNom.value.trim();
+    if (!nom) { erreur.textContent = 'Donne un nom à la poche.'; return; }
+    // Rangée en dernier dans sa sorte
+    const memes = listes.comptes.filter((x) => x.type === choixType.value);
+    const ordre = memes.reduce((m, x) => Math.max(m, x.ordre), 0) + 1;
+    dep.poche = null;
+    ecrireDepense(client.from('comptes').insert({ nom, type: choixType.value, dans_argent_libre: caseLibre.checked, ordre }),
+      (choixType.value === 'bon' ? 'Bon d\'achat' : 'Poche') + ' « ' + nom + ' » ajouté' + (choixType.value === 'bon' ? '' : 'e'));
+  });
+  ouvrirFeuille('Nouvelle poche', formulaire);
+}
+
+// Retirer = cacher (l'historique reste). Refusé tant qu'il reste de l'argent dedans.
+async function feuilleRetirerPoche(poche) {
+  const mouvements = await demanderTout(() => client.from('v_mouvements_comptes').select('montant')
+    .eq('compte_id', poche.id).order('operation_id'));
+  if (mouvements === null) return;
+  const solde = mouvements.reduce((s, m) => s + m.montant, 0);
+  if (solde !== 0) {
+    ouvrirFeuille('Retirer ' + poche.nom,
+      el('section', { class: 'carte formulaire' },
+        el('p', { style: 'margin:0', text: 'Il reste ' + euros(solde) + ' dans « ' + poche.nom + ' ».' }),
+        el('p', { class: 'aide', text: 'Vide-la d\'abord avec un transfert (bouton « Transfert »), puis reviens ici.' })));
+    return;
+  }
+  let confirme = false;
+  const bouton = el('button', { type: 'button', class: 'bouton-danger', onclick: () => {
+    if (!confirme) { confirme = true; bouton.textContent = 'Toucher encore pour retirer'; return; }
+    dep.poche = null;
+    ecrireDepense(client.from('comptes').update({ actif: false }).eq('id', poche.id), '« ' + poche.nom + ' » retiré' + (poche.type === 'bon' ? '' : 'e'));
+  } }, 'Retirer « ' + poche.nom + ' »');
+  ouvrirFeuille('Retirer ' + poche.nom,
+    el('section', { class: 'carte formulaire' },
+      el('p', { style: 'margin:0', text: 'La poche est vide.' }),
+      el('p', { class: 'aide', text: 'Elle disparaît des écrans, mais ses lignes passées sont gardées.' })),
     bouton);
 }
 

@@ -38,7 +38,7 @@ function moisPermisDep(mois) {
 async function listesDepenses() {
   if (dep.listes) return dep.listes;
   const [comptes, cartes, personnes, categories] = await Promise.all([
-    demander(client.from('comptes').select('id, nom, type, actif').order('ordre').order('id')),
+    demander(client.from('comptes').select('id, nom, type, actif, ordre').order('ordre').order('id')),
     demander(client.from('cartes').select('id, nom, mode, jour_fin, delai_jours').order('id')),
     demander(client.from('personnes').select('id, nom, type, debut, fin').order('ordre').order('id')),
     demander(client.from('categories').select('id, nom, actif').order('ordre').order('id'))
