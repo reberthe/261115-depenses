@@ -42,7 +42,7 @@ async function dessinerAvoirs() {
     demander(client.from('v_argent_libre').select('*').single()),
     demander(client.from('v_soldes_comptes').select('*').order('ordre').order('compte_id')),
     demander(client.from('v_soldes_personnes').select('*').order('ordre').order('personne_id')),
-    demander(client.from('personnes').select('id, debut, fin')),
+    demander(client.from('personnes').select('id, nom, type, debut, fin, ordre')),
     demander(client.from('remboursements').select('*').is('recu_le', null).order('date').order('id')),
     demander(client.from('v_releves_visa').select('carte, releve, total, etat')),
     demander(client.from('v_differe_en_attente').select('*')),
@@ -96,7 +96,7 @@ async function dessinerAvoirs() {
     const tries = [...g.lignes].sort((a, b) => b[1] - a[1]);
     const reste = tries.length - 3;
     return el('button', { type: 'button', class: 'carte av-carte',
-      onclick: () => (g.doit ? feuilleOnMeDoit(dettes, rembours, comptes) : feuilleListe(g.nom, tries)) },
+      onclick: () => (g.doit ? feuilleOnMeDoit(personnes, fiches, rembours, comptes) : feuilleListe(g.nom, tries)) },
       el('span', { class: 'av-carte-haut' }, el('span', { class: 'av-carte-nom', text: g.nom }), icone('droite', 16)),
       el('span', { class: 'chiffre av-carte-total', text: euros(g.lignes.reduce((s, l) => s + l[1], 0)) }),
       el('span', { class: 'av-apercu' }, ...tries.slice(0, 3).map(([nom, m]) =>
@@ -153,15 +153,22 @@ async function ecrireAvoirs(requete, message) {
 
 // ---------- On me doit : carnets de dettes et remboursements attendus ----------
 
-function feuilleOnMeDoit(dettes, rembours, comptes) {
+function feuilleOnMeDoit(personnes, fiches, rembours, comptes) {
+  // Tous les carnets de dettes encore ouverts (pas retirés), même quittes
+  const ouverts = personnes.filter((p) => {
+    const f = fiches.find((x) => x.id === p.personne_id);
+    return p.type === 'dette' && f && f.fin === null;
+  });
   ouvrirFeuille('On me doit',
     el('section', { class: 'carte' },
-      el('h3', { text: 'Carnets de dettes' }),
-      dettes.length === 0 ? el('p', { class: 'aide', text: 'Tout le monde est quitte.' }) : null,
-      ...dettes.map((p) => el('div', { class: 'av-ligne' },
-        el('span', { text: p.solde < 0 ? p.nom + ' te doit' : 'Tu dois à ' + p.nom }),
-        el('span', { class: 'chiffre', text: euros(Math.abs(p.solde)) }))),
-      el('p', { class: 'aide', text: 'Le détail de chaque carnet est dans Dépenses → Personnes.' })),
+      el('div', { class: 'pour-haut' },
+        el('h3', { text: 'Carnets de dettes' }),
+        el('button', { type: 'button', class: 'bouton-secondaire petit', onclick: () => feuilleNouvellePersonne(fiches) }, '+ Personne')),
+      ouverts.length === 0 ? el('p', { class: 'aide', text: 'Aucun carnet.' }) : null,
+      ...ouverts.map((p) => el('div', { class: 'av-ligne' },
+        el('span', { text: p.solde < 0 ? p.nom + ' te doit' : p.solde > 0 ? 'Tu dois à ' + p.nom : p.nom + ' · quittes' }),
+        p.solde !== 0 ? el('span', { class: 'chiffre', text: euros(Math.abs(p.solde)) }) : boutonRetirerPersonne(p))),
+      el('p', { class: 'aide', text: 'Le détail de chaque carnet est dans Dépenses → Personnes. Un carnet se retire seulement quand on est quittes.' })),
     el('section', { class: 'carte' },
       el('div', { class: 'pour-haut' },
         el('h3', { text: 'Remboursements attendus' }),
@@ -173,6 +180,37 @@ function feuilleOnMeDoit(dettes, rembours, comptes) {
         el('span', { class: 'av-ligne-droite' },
           el('span', { class: 'chiffre', text: euros(r.montant) }),
           el('button', { type: 'button', class: 'bouton-principal petit', onclick: () => feuilleRecu(r, comptes) }, 'Reçu'))))));
+}
+
+// Nouveau carnet de dettes : une colonne de plus dans Dépenses → Personnes
+function feuilleNouvellePersonne(fiches) {
+  const champNom = el('input', { id: 'pers-nom', autocomplete: 'off', maxlength: '40', placeholder: 'Prénom' });
+  const erreur = el('p', { class: 'erreur', role: 'alert' });
+  const formulaire = el('form', { class: 'formulaire' },
+    ...champ('pers-nom', 'Prénom', champNom),
+    el('p', { class: 'aide', text: 'Un carnet de dettes, comme les autres : ce que tu paies pour cette personne, et ce qu\'elle te rembourse. '
+      + 'Il apparaît dans Dépenses → Personnes. Une dette d\'avant le départ se tape dans « Montants de départ ».' }),
+    erreur, el('button', { type: 'submit', class: 'bouton-principal' }, 'Ajouter'));
+  formulaire.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const nom = champNom.value.trim();
+    if (!nom) { erreur.textContent = 'Donne un prénom.'; return; }
+    const ordre = fiches.reduce((m, x) => Math.max(m, x.ordre), 0) + 1; // en dernier
+    if (typeof dep !== 'undefined') dep.listes = null; // Dépenses relira la liste des personnes
+    ecrireAvoirs(client.from('personnes').insert({ nom, type: 'dette', ordre }), 'Carnet « ' + nom + ' » ajouté');
+  });
+  ouvrirFeuille('Nouvelle personne', formulaire);
+}
+
+// Retirer un carnet quitte : il reste visible jusqu'à la fin du mois, puis disparaît (l'historique est gardé)
+function boutonRetirerPersonne(p) {
+  let confirme = false;
+  const bouton = el('button', { type: 'button', class: 'bouton-danger petit', onclick: () => {
+    if (!confirme) { confirme = true; bouton.textContent = 'Toucher encore'; return; }
+    if (typeof dep !== 'undefined') dep.listes = null;
+    ecrireAvoirs(client.from('personnes').update({ fin: moisDe(aujourdhui()) }).eq('id', p.personne_id), 'Carnet de ' + p.nom + ' retiré');
+  } }, 'Retirer');
+  return bouton;
 }
 
 function feuilleRemboursement(r) {

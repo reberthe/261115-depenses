@@ -6,9 +6,11 @@ async function dessinerPoches(c, entete, suivant) {
   if (!listes) return;
   // Les poches d'abord, puis les bons d'achat
   const poches = [...listes.comptes.filter((x) => x.type === 'poche' && x.actif), ...listes.comptes.filter((x) => x.type === 'bon' && x.actif)];
-  const boutonNouvelle = el('button', { type: 'button', class: 'bouton-secondaire', onclick: () => feuilleNouvellePoche(listes) }, '+ Poche');
+  // « + Poche » en haut, à côté de « + Dépense »
+  entete.querySelector('.entete-droite').prepend(
+    el('button', { type: 'button', class: 'bouton-secondaire', onclick: () => feuilleNouvellePoche(listes) }, '+ Poche'));
   if (poches.length === 0) {
-    remplir(c, entete, el('div', { class: 'boutons poches-actions' }, boutonNouvelle), el('p', { class: 'vide', text: 'Aucune poche.' }));
+    remplir(c, entete, el('p', { class: 'vide', text: 'Aucune poche.' }));
     return;
   }
   if (!dep.poche) dep.poche = Number(lireMemoire('depenses_poche')) || null;
@@ -57,8 +59,7 @@ async function dessinerPoches(c, entete, suivant) {
 
   const actions = el('div', { class: 'boutons poches-actions' },
     el('button', { type: 'button', class: 'bouton-secondaire', onclick: () => feuilleTransfert('retrait', listes, choisie) }, 'Retrait au distributeur'),
-    el('button', { type: 'button', class: 'bouton-secondaire', onclick: () => feuilleTransfert('transfert', listes, choisie) }, 'Transfert'),
-    boutonNouvelle);
+    el('button', { type: 'button', class: 'bouton-secondaire', onclick: () => feuilleTransfert('transfert', listes, choisie) }, 'Transfert'));
 
   // Mouvements de la poche choisie
   const report = soldeDe(choisie.id, dep.mois);
@@ -188,10 +189,17 @@ function feuilleNouvellePoche(listes) {
     const memes = listes.comptes.filter((x) => x.type === choixType.value);
     const ordre = memes.reduce((m, x) => Math.max(m, x.ordre), 0) + 1;
     dep.poche = null;
+    oublierListesComptes();
     ecrireDepense(client.from('comptes').insert({ nom, type: choixType.value, dans_argent_libre: caseLibre.checked, ordre }),
       (choixType.value === 'bon' ? 'Bon d\'achat' : 'Poche') + ' « ' + nom + ' » ajouté' + (choixType.value === 'bon' ? '' : 'e'));
   });
   ouvrirFeuille('Nouvelle poche', formulaire);
+}
+
+// Les onglets Rentrées et Fixes gardent leur liste de comptes en mémoire : on l'oublie pour qu'elle soit relue
+function oublierListesComptes() {
+  rent.listes = null;
+  fixes.listes = null;
 }
 
 // Retirer = cacher (l'historique reste). Refusé tant qu'il reste de l'argent dedans.
@@ -211,6 +219,7 @@ async function feuilleRetirerPoche(poche) {
   const bouton = el('button', { type: 'button', class: 'bouton-danger', onclick: () => {
     if (!confirme) { confirme = true; bouton.textContent = 'Toucher encore pour retirer'; return; }
     dep.poche = null;
+    oublierListesComptes();
     ecrireDepense(client.from('comptes').update({ actif: false }).eq('id', poche.id), '« ' + poche.nom + ' » retiré' + (poche.type === 'bon' ? '' : 'e'));
   } }, 'Retirer « ' + poche.nom + ' »');
   ouvrirFeuille('Retirer ' + poche.nom,
