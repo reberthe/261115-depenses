@@ -159,6 +159,9 @@ button:disabled { opacity: 0.5; cursor: default; }
   #contenu { padding-left: 16px; padding-right: 16px; }
   .entete { grid-template-columns: 1fr auto; grid-template-areas: "titre droite" "controles controles"; }
   .entete h1 { font-size: 24px; }
+  /* Deux boutons dans l'en-tête (« + Poche » et « + Dépense ») : plus compacts, sur une ligne */
+  .entete-droite { gap: 8px; }
+  .entete-droite button:not(.bouton-icone) { white-space: nowrap; padding: 0 12px; font-size: 14px; }
   .feuille-fond { align-items: flex-end; padding: 0; }
   .feuille { max-width: none; border-radius: 20px 20px 0 0; max-height: 92dvh; }
 }
