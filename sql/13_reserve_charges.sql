@@ -4,7 +4,8 @@
 -- Réserve d'une charge = son départ et ses ajustements
 --   + ce qui est « mis de côté » pour elle jusqu'au mois en cours
 --   + le prévu du mois où une facture est payée (annuelle ou « quand il faut »)
---   − ses factures payées (annuelles ou « quand il faut »).
+--   − ses factures payées (annuelles ou « quand il faut »)
+--   − les paiements partiels d'un mois pas encore fini (charge payée en plusieurs fois, script 15).
 -- Demande d'avoir rejoué 03_calculs.sql avant (colonne « prevu » de v_charges_grille).
 -- La réserve totale (v_reserve_fixes) ne change pas : c'est la somme des réserves des charges,
 -- plus les ajustements liés à aucune charge (« non attribué »).
@@ -34,6 +35,10 @@ select ch.id as charge_id, ch.nom, ch.groupe, ch.ordre, ch.echeance_type, ch.fin
     - coalesce((select sum(g.montant) from public.v_charges_grille g
                 where g.charge_id = ch.id and g.etat = 'paye' and g.echeance_type <> 'jour'
                   and g.date_paiement <= prive.aujourdhui()), 0)
+    - coalesce((select sum(-o.montant) from public.operations o
+                join public.charges_mois cm on cm.id = o.charge_mois_id
+                where cm.charge_id = ch.id and cm.etat = 'cote'
+                  and cm.mois <= date_trunc('month', prive.aujourdhui()) and o.date <= prive.aujourdhui()), 0)
   )::bigint as reserve
 from public.charges ch;
 

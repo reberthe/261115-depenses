@@ -172,7 +172,7 @@ create table if not exists public.operations (
   source_id bigint references public.sources (id),
   nature text check (nature in ('normal', 'pecule', 'treizieme', 'prime')),
   groupe uuid,
-  charge_mois_id bigint unique references public.charges_mois (id) on delete cascade,
+  charge_mois_id bigint unique references public.charges_mois (id) on delete cascade, -- « unique » enlevé par 15 (payer en plusieurs fois)
   auto_cle text unique,
   note text check (note is null or length(note) <= 200),
   cree_par uuid default auth.uid() references auth.users (id) on delete set null,

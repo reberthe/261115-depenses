@@ -89,7 +89,8 @@ where (ch.fin is null or m.mois < ch.fin)
 --   + tout ce qui est « mis de côté » jusqu'au mois en cours
 --   + pour une charge annuelle ou « quand il faut », le prévu du mois où la facture est payée
 --     (ce mois-là aussi, on met de côté : 12 mois de 220 € paient une facture de 2 640 €)
---   − les factures payées (charges annuelles ou « quand il faut »).
+--   − les factures payées (charges annuelles ou « quand il faut »)
+--   − les paiements partiels d'un mois pas encore fini (charge payée en plusieurs fois, script 15).
 -- (Une charge mensuelle payée sort simplement de la réserve, puisqu'elle n'est plus « mise de côté ».)
 create or replace view public.v_reserve_fixes with (security_invoker = true) as
 select (
@@ -101,6 +102,9 @@ select (
               where g.etat = 'paye' and g.echeance_type <> 'jour' and g.mois <= date_trunc('month', prive.aujourdhui())), 0)
   - coalesce((select sum(g.montant) from public.v_charges_grille g
               where g.etat = 'paye' and g.echeance_type <> 'jour' and g.date_paiement <= prive.aujourdhui()), 0)
+  - coalesce((select sum(-o.montant) from public.operations o
+              join public.charges_mois cm on cm.id = o.charge_mois_id
+              where cm.etat = 'cote' and cm.mois <= date_trunc('month', prive.aujourdhui()) and o.date <= prive.aujourdhui()), 0)
   )::bigint as reserve;
 
 -- Relevés des cartes Visa : période, total, et état

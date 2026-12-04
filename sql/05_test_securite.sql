@@ -57,7 +57,7 @@ begin
   foreach t in array array['v_mois', 'v_mouvements_comptes', 'v_soldes_comptes', 'v_soldes_personnes',
                            'v_personnes_mois', 'v_charges_grille', 'v_reserve_fixes', 'v_releves_visa',
                            'v_differe_en_attente', 'v_argent_libre', 'v_placements', 'v_consommations',
-                           'v_reserve_charges']
+                           'v_reserve_charges', 'v_parties_charges']
   loop
     r := pg_temp.en_tant_que(v_membre, format('select count(*)::text from public.%I', t));
     insert into resultats (test, ok, obtenu) values ('membre : lit ' || t, r <> 'ERREUR', r);
@@ -105,7 +105,7 @@ begin
   r := pg_temp.en_tant_que(v_intrus, 'select creer_automatismes()::text');
   insert into resultats (test, ok, obtenu) values ('compte de test : automatismes sans effet', r = '0', r);
 
-  -- Modifier les charges (07), créer une enveloppe (08), montants de départ (10), placements (11), compteurs (12), réserve de départ (13) : refusé au compte de test et au visiteur
+  -- Modifier les charges (07), créer une enveloppe (08), montants de départ (10), placements (11), compteurs (12), réserve de départ (13), paiements partiels (15) : refusé au compte de test et au visiteur
   foreach t in array array[
     format('select changer_prevu(%s, date_trunc(%L, current_date)::date, 1)::text', v_charge, 'month'),
     format('select changer_mois(%s, date_trunc(%L, current_date)::date, 1)::text', v_charge, 'month'),
@@ -120,7 +120,10 @@ begin
     format('select supprimer_mouvement_placement((select min(id) from public.placements_mouvements))::text'),
     format('select enregistrer_valeurs_placements(current_date, %L::jsonb)::text', '[{"id": 1, "valeur": 1, "frais": 0}]'),
     format('select enregistrer_releves(current_date, %L::jsonb)::text', '[{"id": 1, "valeur": 1}]'),
-    format('select enregistrer_reserves_depart(%L::jsonb, null)::text', '[{"id": 1, "montant": 100}]')]
+    format('select enregistrer_reserves_depart(%L::jsonb, null)::text', '[{"id": 1, "montant": 100}]'),
+    format('select payer_partie(%s, date_trunc(%L, current_date)::date, 100, current_date)::text', v_charge, 'month'),
+    format('select terminer_mois(%s, date_trunc(%L, current_date)::date)::text', v_charge, 'month'),
+    'select supprimer_partie(1)::text']
   loop
     r := pg_temp.en_tant_que(v_intrus, t);
     insert into resultats (test, ok, obtenu) values ('compte de test : refusé → ' || split_part(substr(t, 8), '(', 1), r = 'ERREUR', r);
