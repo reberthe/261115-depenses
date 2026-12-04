@@ -210,6 +210,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 .pilule.payee { background: var(--bleu); color: var(--sur-bleu); }
 .pilule.payee.a-confirmer { background: var(--erreur); color: #FFFFFF; }
 .pilule.cote { background: var(--orange-fond); border: 1.5px dashed var(--orange-trait); color: var(--orange-texte); }
+.pilule.encours { background: var(--carte); border: 1.5px solid var(--bleu); color: var(--bleu); } /* payée en partie */
 
 .formulaire { display: flex; flex-direction: column; gap: 8px; }
 .formulaire button[type="submit"] { margin-top: 8px; }
@@ -233,6 +234,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 .temoin { display: inline-block; width: 22px; height: 14px; border-radius: 4px; }
 .temoin.payee { background: var(--bleu); }
 .temoin.cote { background: var(--orange-fond); border: 1.5px dashed var(--orange-trait); }
+.temoin.encours { background: var(--carte); border: 1.5px solid var(--bleu); }
 .temoin.point { width: 10px; height: 10px; border-radius: 999px; background: var(--texte); }
 
 .grille-cadre { padding: 0; overflow-x: auto; }
@@ -256,6 +258,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 }
 .case.payee { border: none; background: var(--bleu); color: var(--sur-bleu); }
 .case.cote { background: var(--orange-fond); border: 1.5px dashed var(--orange-trait); color: var(--orange-texte); }
+.case.encours { background: var(--fond); border: 1.5px solid var(--bleu); color: var(--bleu); } /* payée en partie */
 .case.a-confirmer { background: var(--erreur); color: #FFFFFF; border: none; }
 .vide-case { display: block; height: 34px; }
 .point-echeance {
