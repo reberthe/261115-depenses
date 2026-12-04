@@ -10,6 +10,9 @@ const fixes = {
   conteneur: null,
   listes: null,         // comptes, cartes et groupes pour les menus (fixes_modifier.js)
   reserves: null,       // réserve de chaque charge aujourd'hui (Map), seulement pour le mois en cours
+  auto: new Set(),      // cases du mois payées toutes seules (prélèvements, script 14)
+  plusieurs: new Set(), // charges « payées en plusieurs fois » (script 15)
+  parties: new Map(),   // case → total déjà payé, pour les cases payées en plusieurs fois
   occupe: false         // une modification est en cours
 };
 
@@ -53,14 +56,20 @@ async function dessinerFixes() {
 
   // Données : les cases du mois, la réserve, et les charges annuelles à venir
   const moisCourant = moisDe(aujourdhui());
-  const [lignes, reserve, annuelles, reserves] = await Promise.all([
+  const [lignes, reserve, annuelles, reserves, autos, plusieurs, parties] = await Promise.all([
     demander(client.from('v_charges_grille').select('*').eq('mois', fixes.mois).order('ordre').order('charge_id')),
     demander(client.from('v_reserve_fixes').select('reserve').single()),
     demander(client.from('v_charges_grille').select('charge_id, nom, mois')
       .eq('mois_echeance', true).eq('etat', 'cote')
       .gte('mois', moisCourant).lte('mois', ajouterMois(moisCourant, 11)).order('mois')),
-    fixes.mois === moisCourant ? demander(client.from('v_reserve_charges').select('charge_id, reserve')) : []
+    fixes.mois === moisCourant ? demander(client.from('v_reserve_charges').select('charge_id, reserve')) : [],
+    demander(client.from('operations').select('charge_mois_id').like('auto_cle', 'fixe:%')
+      .gte('date', fixes.mois).lt('date', ajouterMois(fixes.mois, 1))),
+    demander(client.from('charges').select('id').eq('en_plusieurs_fois', true)),
+    demander(client.from('v_parties_charges').select('charge_mois_id, paye').eq('mois', fixes.mois))
   ]);
+  retenirParties(plusieurs, parties);
+  fixes.auto = new Set((autos || []).map((o) => o.charge_mois_id));
   if (lignes === null) return;
   // La réserve de chaque charge n'a de sens qu'aujourd'hui : affichée seulement dans le mois en cours
   fixes.reserves = fixes.mois === moisCourant && reserves ? new Map(reserves.map((r) => [r.charge_id, r.reserve])) : null;
@@ -148,10 +157,24 @@ function carteGroupe(g) {
 }
 
 // Petite ligne sous le nom : quand est-ce que ça se paie
+// Retient les charges en plusieurs fois et ce qui est déjà payé dans chaque case
+function retenirParties(plusieurs, parties) {
+  fixes.plusieurs = new Set((plusieurs || []).map((x) => x.id));
+  fixes.parties = new Map((parties || []).map((x) => [x.charge_mois_id, x.paye]));
+}
+
+// Déjà payé dans une case pas encore finie (0 s'il n'y a rien)
+function dejaPaye(l) {
+  return l.etat === 'cote' && l.charge_mois_id ? (fixes.parties.get(l.charge_mois_id) || 0) : 0;
+}
+
 function texteEcheance(l) {
   const carte = l.carte_id ? ' · par carte' : '';
-  if (l.etat === 'paye') return 'payé le ' + jourCourt(l.date_paiement) + carte;
-  if (l.echeance_type === 'jour') return (l.echeance_jour ? 'prélevé le ' + l.echeance_jour : 'chaque mois') + carte;
+  const partiel = dejaPaye(l);
+  if (partiel) return 'payé ' + euros(partiel) + (l.echeance_type === 'jour' ? ' · reste ' + euros(Math.max(l.montant - partiel, 0)) : ' ce mois-ci') + carte;
+  if (fixes.plusieurs.has(l.charge_id) && l.etat !== 'paye') return 'en plusieurs fois' + carte;
+  if (l.etat === 'paye') return (fixes.auto.has(l.charge_mois_id) ? 'payé tout seul le ' : 'payé le ') + jourCourt(l.date_paiement) + carte;
+  if (l.echeance_type === 'jour') return (l.echeance_jour ? 'prélevé le ' + l.echeance_jour + ' · payé tout seul' : 'chaque mois · à cocher') + carte;
   if (l.echeance_type === 'mois') return (l.mois_echeance ? 'à payer ce mois-ci' : 'mis de côté · payé en ' + nomDuMois(l.echeance_mois)) + carte;
   return 'mis de côté · payé quand il faut' + carte;
 }
@@ -161,6 +184,7 @@ function ligneCharge(l) {
   const enAttente = fixes.aConfirmer === l.charge_id + '|' + l.mois;
   const pilule = paye
     ? el('span', { class: 'pilule payee' + (enAttente ? ' a-confirmer' : '') }, enAttente ? 'Annuler ?' : icone('coche', 14), enAttente ? null : 'Payé')
+    : dejaPaye(l) ? el('span', { class: 'pilule encours' }, 'En cours')
     : el('span', { class: 'pilule cote' }, 'Mis de côté');
   return el('div', { class: 'ligne-cadre' }, el('button', {
     type: 'button', class: 'ligne',
@@ -190,6 +214,8 @@ function texteReserve(l) {
 function toucherCase(x) { toucherLigne(x); } // même comportement dans la grille
 
 async function toucherLigne(l) {
+  // Charge payée en plusieurs fois (ou mois déjà payé en partie) : la feuille des paiements du mois
+  if (fixes.plusieurs.has(l.charge_id) || fixes.parties.has(l.charge_mois_id)) { feuilleParties(l); return; }
   if (l.etat === 'paye') {
     // Annuler en deux touchers : le premier demande confirmation pendant 4 secondes
     const cle = l.charge_id + '|' + l.mois;
@@ -314,6 +340,92 @@ function feuilleSurplus(l, reste, date) {
       el('button', { type: 'button', class: 'bouton-secondaire', onclick: fermerFeuille }, 'Garder dans la réserve')));
 }
 
+// ---------- Payer en plusieurs fois ----------
+
+async function feuilleParties(l) {
+  const [lignes, listes, r] = await Promise.all([
+    l.charge_mois_id ? demander(client.from('operations').select('id, date, montant, compte_id, carte_id')
+      .eq('charge_mois_id', l.charge_mois_id).order('date').order('id')) : [],
+    listesFixes(),
+    demander(client.from('v_reserve_charges').select('reserve').eq('charge_id', l.charge_id).single())
+  ]);
+  if (lignes === null || !listes) return;
+  const paye = lignes.reduce((s, o) => s - o.montant, 0);
+  const fini = l.etat === 'paye';
+  const mensuelle = l.echeance_type === 'jour';
+  const reste = Math.max(l.montant - paye, 0);
+  const nomMoyen = (o) => o.carte_id ? (listes.cartes.find((c) => c.id === o.carte_id) || {}).nom : (listes.comptes.find((c) => c.id === o.compte_id) || {}).nom;
+
+  const resume = el('p', { class: 'payer-reserve', text: fini
+    ? 'Payé en tout : ' + euros(paye) + '.'
+    : mensuelle ? 'Prévu ' + euros(l.montant) + ' · payé ' + euros(paye) + ' · reste ' + euros(reste)
+    : 'Payé ce mois-ci : ' + euros(paye) + (r ? ' · en réserve pour cette charge : ' + euros(r.reserve) : '') });
+
+  const liste = el('section', { class: 'carte' },
+    el('h3', { text: 'Paiements de ' + nomMois(l.mois).toLowerCase() }),
+    lignes.length === 0 ? el('p', { class: 'aide', text: 'Rien de payé pour l\'instant.' }) : null,
+    ...lignes.map((o) => {
+      let confirme = false;
+      const sup = el('button', { type: 'button', class: 'bouton-texte', 'aria-label': 'Supprimer ce paiement', onclick: async () => {
+        if (!confirme) { confirme = true; sup.textContent = 'Toucher encore'; return; }
+        if (await lancer('supprimer_partie', { p_operation_id: o.id })) { fermerFeuille(); afficherMessage(l.nom + ' : paiement supprimé'); dessinerFixes(); }
+      } }, 'Supprimer');
+      return el('div', { class: 'av-ligne' },
+        el('span', { text: jourCourt(o.date) + ' · ' + (nomMoyen(o) || '') }),
+        el('span', { class: 'chiffre', text: euros(-o.montant) }), sup);
+    }));
+
+  if (fini) {
+    ouvrirFeuille(l.nom + ' · ' + nomMois(l.mois), resume, liste,
+      el('p', { class: 'aide', text: 'Supprimer un paiement remet le mois « en cours ».' }));
+    return;
+  }
+
+  const champMontant = el('input', { id: 'partie-montant', inputmode: 'decimal', autocomplete: 'off', value: mensuelle && reste ? montantPourChamp(reste) : '' });
+  const champDate = el('input', { id: 'partie-date', type: 'date', value: aujourdhui() });
+  const payePar = menuPayePar('partie-paye', listes, l);
+  const erreur = el('p', { class: 'erreur', role: 'alert' });
+  const bouton = el('button', { type: 'submit', class: 'bouton-principal' }, 'Payer');
+  const formulaire = el('form', { class: 'formulaire carte' },
+    el('h3', { text: 'Payer une partie' }),
+    ...champ('partie-montant', 'Montant (€)', champMontant),
+    ...champ('partie-date', 'Date', champDate),
+    ...champ('partie-paye', 'Payé avec', payePar),
+    erreur, bouton);
+  formulaire.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const montant = lireMontant(champMontant.value);
+    if (!montant) { erreur.textContent = 'Montant invalide (ex. 70 ou 70,50).'; return; }
+    if (!champDate.value) { erreur.textContent = 'Choisis une date.'; return; }
+    const [sorte, id] = payePar.value.split(':');
+    bouton.disabled = true;
+    const etat = await demander(client.rpc('payer_partie', { p_charge_id: l.charge_id, p_mois: l.mois, p_montant: montant, p_date: champDate.value,
+      p_compte_id: sorte === 'compte' ? Number(id) : null, p_carte_id: sorte === 'carte' ? Number(id) : null }));
+    bouton.disabled = false;
+    if (etat === null) return;
+    fermerFeuille();
+    afficherMessage(l.nom + ' : ' + euros(montant) + ' payés' + (etat === 'paye' ? ' · mois payé' : ''));
+    dessinerFixes();
+  });
+
+  let confirmeFin = false;
+  const terminer = paye > 0 ? el('button', { type: 'button', class: 'bouton-secondaire', onclick: async () => {
+    if (!confirmeFin) { confirmeFin = true; terminer.textContent = 'Toucher encore pour terminer'; return; }
+    if (!await lancer('terminer_mois', { p_charge_id: l.charge_id, p_mois: l.mois })) return;
+    fermerFeuille();
+    afficherMessage(l.nom + ' : ' + nomMois(l.mois).toLowerCase() + ' terminé à ' + euros(paye));
+    await dessinerFixes();
+    if (!mensuelle) await apresPaiement(l, aujourdhui()); // facture close : réserve négative ou surplus ?
+  } }, 'Terminer le mois') : null;
+
+  ouvrirFeuille(l.nom + ' · ' + nomMois(l.mois), resume, formulaire, liste,
+    terminer ? el('section', { class: 'carte formulaire' },
+      el('p', { class: 'aide', text: mensuelle
+        ? 'Le mois est fini et il reste ' + euros(reste) + ' ? « Terminer le mois » le passe « payé » à ' + euros(paye) + ' : le reste retourne dans l\'argent libre.'
+        : 'Toute la facture est payée ? « Terminer le mois » la clôt à ' + euros(paye) + '.' }),
+      terminer) : null);
+}
+
 // ---------- Réserve de départ : ce qui était déjà de côté pour chaque charge ----------
 
 async function feuilleReserveDepart() {
@@ -398,16 +510,20 @@ async function dessinerAnnee(c, choix) {
   const legende = el('div', { class: 'legende' },
     el('span', {}, el('span', { class: 'temoin payee' }), 'Payé'),
     el('span', {}, el('span', { class: 'temoin cote' }), 'Mis de côté'),
+    el('span', {}, el('span', { class: 'temoin encours' }), 'En cours'),
     el('span', {}, el('span', { class: 'temoin point' }), 'Échéance'));
 
   // Toutes les cases depuis le départ jusqu'à décembre de l'année affichée (pour la réserve de fin de mois)
   const fin = fixes.annee + '-12-01';
-  const [cases, ajustements] = await Promise.all([
+  const [cases, ajustements, plusieurs, parties] = await Promise.all([
     demanderTout(() => client.from('v_charges_grille').select('*')
       .gte('mois', fixes.depart).lte('mois', fin).order('mois').order('ordre').order('charge_id')),
-    demander(client.from('reserve_ajustements').select('date, montant, charge_id'))
+    demander(client.from('reserve_ajustements').select('date, montant, charge_id')),
+    demander(client.from('charges').select('id').eq('en_plusieurs_fois', true)),
+    demander(client.from('v_parties_charges').select('charge_mois_id, paye').gte('mois', fixes.depart).lte('mois', fin))
   ]);
   if (cases === null || ajustements === null) return;
+  retenirParties(plusieurs, parties);
 
   const mois = Array.from({ length: 12 }, (_, i) => fixes.annee + '-' + String(i + 1).padStart(2, '0') + '-01');
   const moisCourant = moisDe(aujourdhui());
@@ -421,12 +537,13 @@ async function dessinerAnnee(c, choix) {
   const lignes = [...charges.values()].sort((a, b) => a.info.ordre - b.info.ordre || a.info.charge_id - b.info.charge_id);
 
   // Totaux par mois et réserve en fin de mois
-  const paye = mois.map((m) => cases.filter((x) => x.mois === m && x.etat === 'paye').reduce((s, x) => s + x.montant, 0));
-  const cote = mois.map((m) => cases.filter((x) => x.mois === m && x.etat === 'cote').reduce((s, x) => s + x.montant, 0));
+  // (une case payée en partie compte ce qui est payé dans « payé », et le reste dans « mis de côté »)
+  const paye = mois.map((m) => cases.filter((x) => x.mois === m).reduce((s, x) => s + (x.etat === 'paye' ? x.montant : dejaPaye(x)), 0));
+  const cote = mois.map((m) => cases.filter((x) => x.mois === m && x.etat === 'cote').reduce((s, x) => s + x.montant - dejaPaye(x), 0));
   const reserve = mois.map((m) => {
     const finMois = ajouterMois(m, 1); // on compare avec « avant le 1er du mois suivant »
     return ajustements.filter((a) => a.date < finMois).reduce((s, a) => s + a.montant, 0)
-      + cases.filter((x) => x.etat === 'cote' && x.mois <= m).reduce((s, x) => s + x.montant, 0)
+      + cases.filter((x) => x.etat === 'cote' && x.mois <= m).reduce((s, x) => s + x.montant - dejaPaye(x), 0)
       + cases.filter((x) => x.etat === 'paye' && x.echeance_type !== 'jour' && x.mois <= m).reduce((s, x) => s + (x.prevu || 0), 0)
       - cases.filter((x) => x.etat === 'paye' && x.echeance_type !== 'jour' && x.date_paiement < finMois).reduce((s, x) => s + x.montant, 0);
   });
@@ -435,7 +552,7 @@ async function dessinerAnnee(c, choix) {
   const moisReserve = String(fixes.annee) === moisCourant.slice(0, 4) ? moisCourant : fixes.annee + '-12-01';
   const finReserve = ajouterMois(moisReserve, 1);
   const reserveDe = (id) => ajustements.filter((a) => a.charge_id === id && a.date < finReserve).reduce((s, a) => s + a.montant, 0)
-    + cases.filter((x) => x.charge_id === id && x.etat === 'cote' && x.mois <= moisReserve).reduce((s, x) => s + x.montant, 0)
+    + cases.filter((x) => x.charge_id === id && x.etat === 'cote' && x.mois <= moisReserve).reduce((s, x) => s + x.montant - dejaPaye(x), 0)
     + cases.filter((x) => x.charge_id === id && x.etat === 'paye' && x.echeance_type !== 'jour' && x.mois <= moisReserve).reduce((s, x) => s + (x.prevu || 0), 0)
     - cases.filter((x) => x.charge_id === id && x.etat === 'paye' && x.echeance_type !== 'jour' && x.date_paiement < finReserve).reduce((s, x) => s + x.montant, 0);
   const reserveFuture = moisReserve > moisCourant;
@@ -489,13 +606,15 @@ async function dessinerAnnee(c, choix) {
 function caseAnnee(x) {
   if (!x) return el('span', { class: 'case vide-case', 'aria-hidden': 'true' });
   const paye = x.etat === 'paye';
+  const partiel = dejaPaye(x);
   const enAttente = paye && fixes.aConfirmer === x.charge_id + '|' + x.mois;
   return el('button', {
     type: 'button',
-    class: 'case ' + (paye ? 'payee' : 'cote') + (enAttente ? ' a-confirmer' : ''),
-    'aria-label': x.nom + ', ' + nomMois(x.mois) + ', ' + euros(x.montant) + ', ' + (paye ? 'payé' : 'mis de côté') + (x.mois_echeance ? ', mois de l\'échéance' : ''),
+    class: 'case ' + (paye ? 'payee' : partiel ? 'encours' : 'cote') + (enAttente ? ' a-confirmer' : ''),
+    'aria-label': x.nom + ', ' + nomMois(x.mois) + ', ' + (partiel ? 'payé ' + euros(partiel) + ' sur ' + euros(x.montant) + ', en cours'
+      : euros(x.montant) + ', ' + (paye ? 'payé' : 'mis de côté')) + (x.mois_echeance ? ', mois de l\'échéance' : ''),
     onclick: () => toucherCase(x)
-  }, enAttente ? '?' : eurosRonds(x.montant), x.mois_echeance ? el('span', { class: 'point-echeance', 'aria-hidden': 'true' }) : null);
+  }, enAttente ? '?' : eurosRonds(partiel || x.montant), x.mois_echeance ? el('span', { class: 'point-echeance', 'aria-hidden': 'true' }) : null);
 }
 
 function ligneTotal(titre, valeurs, couleur, previsions = []) {

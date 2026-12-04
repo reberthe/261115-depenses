@@ -99,7 +99,25 @@ async function feuilleModifier(l) {
   ouvrirFeuille(l.nom,
     l.etat === 'paye' ? sectionCorriger(l) : sectionMontant(l),
     sectionCharge(l, listes),
+    sectionPlusieurs(l),
     sectionArreter(l));
+}
+
+// « Payée en plusieurs fois » : toucher la charge ouvre alors « Payer une partie » (script 15)
+function sectionPlusieurs(l) {
+  const caseACocher = el('input', { type: 'checkbox', id: 'mod-plusieurs', checked: fixes.plusieurs.has(l.charge_id) });
+  caseACocher.addEventListener('change', async () => {
+    caseACocher.disabled = true;
+    const ok = await reussir(client.from('charges').update({ en_plusieurs_fois: caseACocher.checked }).eq('id', l.charge_id));
+    caseACocher.disabled = false;
+    if (!ok) { caseACocher.checked = !caseACocher.checked; return; }
+    afficherMessage(l.nom + (caseACocher.checked ? ' : payée en plusieurs fois' : ' : payée en une fois'));
+    dessinerFixes();
+  });
+  return el('section', { class: 'carte formulaire' },
+    el('label', { class: 'case-a-cocher' }, caseACocher, 'Payée en plusieurs fois'),
+    el('p', { class: 'aide', text: 'Toucher la charge permet alors de payer une partie (ex. 70 € sur 420 €) et montre ce qui reste. '
+      + 'Jamais payée toute seule le jour du prélèvement.' }));
 }
 
 // Montant du mois : ce mois seulement, ou à partir de ce mois
