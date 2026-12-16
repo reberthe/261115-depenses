@@ -9,6 +9,12 @@
 --   - « Terminer le mois » passe la case « payé » au total déjà payé (le reste retourne dans l'argent libre,
 --     ou, pour une annuelle / « quand il faut », la facture est close) ;
 --   - supprimer un paiement remet la case « mise de côté ».
+-- Chaque paiement peut avoir une note (ex. « anniversaire » pour les cadeaux), gardée sur la ligne du compte
+-- après le nom de la charge : « Cadeaux · anniversaire » (100 caractères au plus).
+
+-- 0. Les anciennes versions sans note sont remplacées (sinon l'appli ne saurait pas laquelle appeler)
+drop function if exists public.payer_partie(bigint, date, bigint, date, bigint, bigint);
+drop function if exists public.payer_charge(bigint, date, bigint, date);
 
 -- 1. Plusieurs lignes du compte peuvent maintenant être liées à la même case
 do $$
@@ -24,21 +30,26 @@ begin
 end $$;
 create index if not exists operations_charge_mois on public.operations (charge_mois_id);
 
--- 2. Ce qui est déjà payé dans une case (une ligne par case qui a au moins un paiement)
+-- 2. Ce qui est déjà payé dans une case (une ligne par case qui a au moins un paiement),
+--    avec les notes des paiements (celles qui ne sont pas juste le nom de la charge)
 create or replace view public.v_parties_charges with (security_invoker = true) as
 select cm.id as charge_mois_id, cm.charge_id, cm.mois, cm.etat,
-       sum(-o.montant)::bigint as paye, count(*)::integer as nombre, max(o.date) as derniere_date
+       sum(-o.montant)::bigint as paye, count(*)::integer as nombre, max(o.date) as derniere_date,
+       string_agg(substr(o.note, length(ch.nom) + 4), ' · ' order by o.date, o.id)
+         filter (where o.note like ch.nom || ' · %') as notes
 from public.charges_mois cm
+join public.charges ch on ch.id = cm.charge_id
 join public.operations o on o.charge_mois_id = cm.id
-group by cm.id;
+group by cm.id, ch.nom;
 
 revoke all on public.v_parties_charges from anon, authenticated;
 grant select on public.v_parties_charges to authenticated;
 
--- 3. Payer une partie. Compte OU carte (null pour les deux = ceux de la charge).
+-- 3. Payer une partie. Compte OU carte (null pour les deux = ceux de la charge). Note facultative.
 -- Renvoie 'paye' si la case vient de passer « payé », sinon 'en_cours'.
 create or replace function public.payer_partie(p_charge_id bigint, p_mois date, p_montant bigint, p_date date,
-                                               p_compte_id bigint default null, p_carte_id bigint default null)
+                                               p_compte_id bigint default null, p_carte_id bigint default null,
+                                               p_note text default null)
 returns text
 language plpgsql set search_path = '' as $$
 declare
@@ -51,6 +62,9 @@ declare
 begin
   if p_montant is null or p_montant <= 0 or p_montant > 100000000 then
     raise exception 'Montant invalide';
+  end if;
+  if length(trim(p_note)) > 100 then
+    raise exception 'Note trop longue (100 caractères au plus)';
   end if;
   if p_date is null then
     raise exception 'Date manquante';
@@ -74,7 +88,7 @@ begin
   end if;
 
   insert into public.operations (date, montant, type, compte_id, carte_id, charge_mois_id, note)
-  values (p_date, -p_montant, 'fixe', v_compte, v_carte, v_case.id, v_ch.nom);
+  values (p_date, -p_montant, 'fixe', v_compte, v_carte, v_case.id, v_ch.nom || coalesce(' · ' || nullif(trim(p_note), ''), ''));
 
   -- Prélevée chaque mois : payée quand le total atteint le prévu
   select sum(-o.montant) into v_paye from public.operations o where o.charge_mois_id = v_case.id;
@@ -88,8 +102,8 @@ begin
 end;
 $$;
 
-revoke all on function public.payer_partie(bigint, date, bigint, date, bigint, bigint) from public, anon;
-grant execute on function public.payer_partie(bigint, date, bigint, date, bigint, bigint) to authenticated;
+revoke all on function public.payer_partie(bigint, date, bigint, date, bigint, bigint, text) from public, anon;
+grant execute on function public.payer_partie(bigint, date, bigint, date, bigint, bigint, text) to authenticated;
 
 -- 4. Terminer le mois : la case passe « payé » au total déjà payé
 create or replace function public.terminer_mois(p_charge_id bigint, p_mois date)
@@ -140,9 +154,9 @@ $$;
 revoke all on function public.supprimer_partie(bigint) from public, anon;
 grant execute on function public.supprimer_partie(bigint) to authenticated;
 
--- 6. Payer en une fois (script 04) : refusé s'il y a déjà des paiements partiels ce mois-ci
+-- 6. Payer en une fois (script 04) : refusé s'il y a déjà des paiements partiels ce mois-ci. Note facultative.
 create or replace function public.payer_charge(p_charge_id bigint, p_mois date, p_montant bigint,
-                                               p_date date default null)
+                                               p_date date default null, p_note text default null)
 returns bigint
 language plpgsql set search_path = '' as $$
 declare
@@ -155,6 +169,9 @@ declare
 begin
   if p_montant is null or p_montant <= 0 then
     raise exception 'Montant invalide';
+  end if;
+  if length(trim(p_note)) > 100 then
+    raise exception 'Note trop longue (100 caractères au plus)';
   end if;
   select ch.compte_id, ch.carte_id, ch.nom into v_compte, v_carte, v_nom
   from public.charges ch where ch.id = p_charge_id;
@@ -177,14 +194,14 @@ begin
   end if;
 
   insert into public.operations (date, montant, type, compte_id, carte_id, charge_mois_id, note)
-  values (v_date, -p_montant, 'fixe', v_compte, v_carte, v_case, v_nom)
+  values (v_date, -p_montant, 'fixe', v_compte, v_carte, v_case, v_nom || coalesce(' · ' || nullif(trim(p_note), ''), ''))
   returning id into v_operation;
   return v_operation;
 end;
 $$;
 
-revoke all on function public.payer_charge(bigint, date, bigint, date) from public, anon;
-grant execute on function public.payer_charge(bigint, date, bigint, date) to authenticated;
+revoke all on function public.payer_charge(bigint, date, bigint, date, text) from public, anon;
+grant execute on function public.payer_charge(bigint, date, bigint, date, text) to authenticated;
 
 -- 7. Corriger un paiement (script 07) : seulement s'il a été payé en une fois
 create or replace function public.corriger_paiement(p_charge_id bigint, p_mois date, p_montant bigint, p_date date)
