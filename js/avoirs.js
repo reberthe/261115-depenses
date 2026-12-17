@@ -171,7 +171,7 @@ function feuilleOnMeDoit(personnes, fiches, rembours, comptes) {
       el('p', { class: 'aide', text: 'Le détail de chaque carnet est dans Dépenses → Personnes. Un carnet se retire seulement quand on est quittes.' })),
     el('section', { class: 'carte' },
       el('div', { class: 'pour-haut' },
-        el('h3', { text: 'Remboursements attendus' }),
+        el('h3', { text: 'Remboursements attendus' + (rembours.length ? ' · ' + euros(rembours.reduce((t, r) => t + r.montant, 0)) : '') }),
         el('button', { type: 'button', class: 'bouton-secondaire petit', onclick: () => feuilleRemboursement(null) }, '+ Remboursement')),
       rembours.length === 0 ? el('p', { class: 'aide', text: 'Aucun remboursement attendu.' }) : null,
       ...rembours.map((r) => el('div', { class: 'av-ligne' },
@@ -248,14 +248,20 @@ function feuilleRecu(r, comptes) {
   const compte = menu('recu-compte', [...banques, ...comptes.filter((x) => x.actif && x.type !== 'banque')].map((x) => [String(x.compte_id), x.nom]),
     banques[0] && banques[0].compte_id);
   const champDate = el('input', { id: 'recu-date', type: 'date', value: aujourdhui() });
+  const champMontant = el('input', { id: 'recu-montant', inputmode: 'decimal', autocomplete: 'off', value: montantPourChamp(r.montant) });
+  const erreur = el('p', { class: 'erreur', role: 'alert' });
   const formulaire = el('form', { class: 'formulaire' },
-    el('p', { class: 'aide', text: euros(r.montant) + ' · ' + r.libelle + '. Une rentrée « ' + r.libelle + ' » est ajoutée dans l\'onglet Rentrées.' }),
+    el('p', { class: 'aide', text: euros(r.montant) + ' attendus · ' + r.libelle + '. Une rentrée « ' + r.libelle + ' » est ajoutée dans l\'onglet Rentrées.' }),
+    ...champ('recu-montant', 'Montant reçu (€)', champMontant),
+    el('p', { class: 'aide', text: 'Moins que prévu ? Tape le vrai montant : le reste est abandonné et la ligne est close.' }),
     ...champ('recu-compte', 'Arrivé sur', compte), ...champ('recu-date', 'Date', champDate),
-    el('button', { type: 'submit', class: 'bouton-principal' }, 'C\'est reçu'));
+    erreur, el('button', { type: 'submit', class: 'bouton-principal' }, 'C\'est reçu'));
   formulaire.addEventListener('submit', (e) => {
     e.preventDefault();
-    ecrireAvoirs(client.rpc('recevoir_remboursement', { p_id: r.id, p_compte_id: Number(compte.value), p_date: champDate.value || aujourdhui() }),
-      r.libelle + ' : reçu');
+    const montant = lireMontant(champMontant.value);
+    if (!montant) { erreur.textContent = 'Montant invalide (ex. 18,50).'; return; }
+    ecrireAvoirs(client.rpc('recevoir_remboursement', { p_id: r.id, p_compte_id: Number(compte.value), p_date: champDate.value || aujourdhui(),
+      p_montant: montant }), r.libelle + ' : reçu ' + euros(montant));
   });
   ouvrirFeuille('Remboursement reçu', formulaire);
 }
@@ -358,12 +364,13 @@ async function feuilleLignesCompte(compte, depuis) {
 // ---------- Montants de départ ----------
 
 async function feuilleDeparts() {
-  const [comptes, personnes, departs] = await Promise.all([
+  const [comptes, personnes, departs, cartes] = await Promise.all([
     demander(client.from('comptes').select('id, nom, type, actif').order('ordre').order('id')),
     demander(client.from('personnes').select('id, nom, type').order('ordre').order('id')),
-    demander(client.from('operations').select('compte_id, personne_id, montant').eq('type', 'depart'))
+    demander(client.from('operations').select('compte_id, personne_id, carte_id, releve, montant').eq('type', 'depart')),
+    demander(client.from('cartes').select('id, nom, mode, jour_fin').eq('mode', 'releve').order('id'))
   ]);
-  if ([comptes, personnes, departs].includes(null)) return;
+  if ([comptes, personnes, departs, cartes].includes(null)) return;
   const valeur = (cle, id) => { const d = departs.find((x) => x[cle] === id); return d ? d.montant : 0; };
   const champs = { comptes: [], personnes: [] };
   const erreur = el('p', { class: 'erreur', role: 'alert' });
@@ -385,6 +392,20 @@ async function feuilleDeparts() {
   };
   const actifs = comptes.filter((x) => x.actif || valeur('compte_id', x.id) !== 0);
 
+  // Visa : achats faits avant le départ et pas encore débités (deux relevés)
+  const releveAvant = ajouterMois(av.depart, -1);   // ex. relevé de novembre (22/10 → 21/11)
+  const releveDepart = moisDe(av.depart);            // ex. relevé de décembre (achats du 22 au 30/11)
+  champs.visa = [];
+  const ligneVisa = (carte, releve, texte) => {
+    const d = departs.find((x) => x.carte_id === carte.id && x.releve === releve);
+    const id = 'dep-v-' + carte.id + '-' + releve.slice(0, 7);
+    const input = el('input', { id, inputmode: 'decimal', autocomplete: 'off', class: 'a-droite', placeholder: '0', value: d ? montantPourChamp(-d.montant) : '' });
+    champs.visa.push({ carte, releve, texte, input });
+    return el('div', { class: 'depart-ligne' }, el('label', { for: id, text: texte }), input);
+  };
+  const jourAvant = new Date(av.depart + 'T12:00:00Z'); jourAvant.setUTCDate(jourAvant.getUTCDate() - 1);
+  const veille = jourCourt(jourAvant.toISOString().slice(0, 10));
+
   const formulaire = el('form', { class: 'formulaire' },
     el('p', { class: 'aide', text: 'À taper une fois : ce qu\'il y avait au matin du ' + dateLongue(av.depart) + ' (jour de départ de l\'appli), avant toute dépense. Ces montants comptent tout de suite, et deviennent le « report » du premier mois. Un champ vide ou 0 efface le départ. Ensuite, une correction se fait avec « Vérifier les soldes ».' }),
     el('section', { class: 'carte formulaire' }, el('h3', { text: 'Comptes' }), ...actifs.filter((x) => x.type === 'banque').map(ligneCompte)),
@@ -392,6 +413,11 @@ async function feuilleDeparts() {
     el('section', { class: 'carte formulaire' }, el('h3', { text: 'Enveloppes et carnets de dettes' }),
       el('p', { class: 'aide', text: 'Le report de chacun au départ (comme la ligne « Report » de l\'Excel).' }),
       ...personnes.map(lignePersonne)),
+    ...cartes.map((c) => el('section', { class: 'carte formulaire' }, el('h3', { text: c.nom + ' : achats avant le départ' }),
+      el('p', { class: 'aide', text: 'Le total des achats pas encore débités au départ, sans les attribuer à quelqu\'un. '
+        + 'Ne le tape pas si ces achats sont déjà encodés un par un (ils compteraient deux fois). Ensuite, confirme le débit dans Dépenses → Poches.' }),
+      ligneVisa(c, releveAvant, 'Relevé ' + deMois(releveAvant) + ' (pas encore débité au départ)'),
+      ligneVisa(c, releveDepart, 'Achats du ' + (c.jour_fin + 1) + ' au ' + veille + ' (relevé ' + deMois(releveDepart) + ')'))),
     el('section', { class: 'carte formulaire' }, el('h3', { text: 'Réserve des fixes' }),
       el('p', { class: 'aide', text: 'Elle se tape maintenant charge par charge : onglet Fixes → « Réserve de départ ».' })),
     erreur, el('button', { type: 'submit', class: 'bouton-principal' }, 'Enregistrer les montants de départ'));
@@ -412,8 +438,14 @@ async function feuilleDeparts() {
       if (m === null) { erreur.textContent = x.nom + ' : montant invalide (ex. 351,44).'; return; }
       pPersonnes.push({ id: x.id, montant: m * Number(sens.value) });
     }
+    const pVisa = [];
+    for (const { carte, releve, texte, input } of champs.visa) {
+      const m = lire(input, false);
+      if (m === null) { erreur.textContent = carte.nom + ', ' + texte + ' : montant invalide (ex. 450,20).'; return; }
+      pVisa.push({ carte_id: carte.id, releve, montant: m });
+    }
     // p_reserve null : la réserve des fixes n'est plus touchée ici (elle se tape par charge, dans Fixes)
-    ecrireAvoirs(client.rpc('enregistrer_departs', { p_comptes: pComptes, p_personnes: pPersonnes, p_reserve: null }),
+    ecrireAvoirs(client.rpc('enregistrer_departs', { p_comptes: pComptes, p_personnes: pPersonnes, p_reserve: null, p_visa: pVisa }),
       'Montants de départ enregistrés');
   });
   ouvrirFeuille('Montants de départ', formulaire);
