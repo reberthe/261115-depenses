@@ -37,14 +37,15 @@ function moisPermisDep(mois) {
 // Listes pour les menus et les noms (gardées pendant la session)
 async function listesDepenses() {
   if (dep.listes) return dep.listes;
-  const [comptes, cartes, personnes, categories] = await Promise.all([
+  const [comptes, cartes, personnes, categories, charges] = await Promise.all([
     demander(client.from('comptes').select('id, nom, type, actif, ordre').order('ordre').order('id')),
     demander(client.from('cartes').select('id, nom, mode, jour_fin, delai_jours').order('id')),
     demander(client.from('personnes').select('id, nom, type, debut, fin').order('ordre').order('id')),
-    demander(client.from('categories').select('id, nom, actif').order('ordre').order('id'))
+    demander(client.from('categories').select('id, nom, actif').order('ordre').order('id')),
+    demander(client.from('charges').select('id, nom, groupe, ordre, fin').order('ordre').order('id'))
   ]);
-  if (!comptes || !cartes || !personnes || !categories) return null;
-  dep.listes = { comptes, cartes, personnes, categories };
+  if (!comptes || !cartes || !personnes || !categories || !charges) return null;
+  dep.listes = { comptes, cartes, personnes, categories, charges };
   return dep.listes;
 }
 
@@ -271,6 +272,8 @@ async function feuilleDepense(op, choix = {}) {
                      : choix.categorie ? ['c:' + choix.categorie] : []),
     maison: !!((op && op.categorie_id) || choix.categorie),
     repartir: false,
+    fixe: false,          // la dépense est un paiement d'une charge fixe (puce « Fixe… »)
+    saisis: new Map(),    // « Répartir » : montants tapés à la main, par personne ou catégorie
     releve: op ? op.releve : null
   };
   // Le moyen gardé en mémoire doit encore exister
@@ -286,6 +289,17 @@ async function feuilleDepense(op, choix = {}) {
     'aria-label': 'Montant', value: op ? montantPourChamp(Math.abs(op.montant)) : '' });
   const champDate = el('input', { id: 'dep-date', type: 'date', value: op ? op.date : aujourdhui() });
   const champNote = el('input', { id: 'dep-note', autocomplete: 'off', maxlength: '200', value: op && op.note ? op.note : '' });
+  const champMutuelle = el('input', { id: 'dep-mutuelle', inputmode: 'decimal', autocomplete: 'off', placeholder: '0,00' });
+  const champFixe = el('select', { id: 'dep-fixe' });
+  // « + Rentrée » : don régulier (ex. 15 € par mois), versé tout seul le 1er de chaque mois
+  const caseRegulier = el('input', { type: 'checkbox', id: 'dep-regulier' });
+  const zoneRegulier = el('div', { class: 'formulaire' },
+    el('label', { class: 'case-a-cocher' }, caseRegulier, 'Tous les mois (versé tout seul le 1er)'),
+    el('p', { class: 'aide', text: 'Pour un don régulier, ex. 15 € par mois d\'Annette pour Régine : il arrivera tout seul '
+      + 'dans l\'enveloppe et sur le compte choisi, le 1er de chaque mois. Le carnet du donneur ne bouge pas.' }));
+  const zoneMutuelle = el('div', { class: 'formulaire', id: 'zone-mutuelle' },
+    ...champ('dep-mutuelle', 'À récupérer de la mutuelle (facultatif, €)', champMutuelle),
+    el('p', { class: 'aide', text: 'Ajouté aux remboursements attendus (Avoirs → On me doit), à cocher « Reçu » quand il arrive.' }));
   const erreur = el('p', { class: 'erreur', role: 'alert' });
 
   const zoneSens = el('div');
@@ -298,7 +312,7 @@ async function feuilleDepense(op, choix = {}) {
   function dessinerSens() {
     remplir(zoneSens, el('div', { class: 'segments', role: 'group', 'aria-label': 'Sens' },
       el('button', { type: 'button', 'aria-pressed': String(f.sens < 0), onclick: () => { f.sens = -1; tout(); } }, '− Dépense'),
-      el('button', { type: 'button', 'aria-pressed': String(f.sens > 0), onclick: () => { f.sens = 1; tout(); } }, '+ Rentrée')));
+      el('button', { type: 'button', 'aria-pressed': String(f.sens > 0), onclick: () => { f.sens = 1; f.fixe = false; tout(); } }, '+ Rentrée')));
   }
 
   function dessinerMoyen() {
@@ -334,56 +348,112 @@ async function feuilleDepense(op, choix = {}) {
         releve === calcule ? 'Relevé suivant' : 'Remettre'));
   }
 
+  // Nom d'une clé « p:12 » (personne) ou « c:3 » (catégorie)
+  const nomDeCle = (k) => k.startsWith('p:')
+    ? (listes.personnes.find((p) => 'p:' + p.id === k) || {}).nom
+    : (listes.categories.find((c) => 'c:' + c.id === k) || {}).nom;
+
   function dessinerPour() {
     const date = champDate.value || aujourdhui();
     const mois = moisDe(date);
     const personnes = listes.personnes.filter((p) =>
       ((p.fin === null || mois <= p.fin) && (p.debut === null || mois >= moisDe(p.debut))) || f.pour.has('p:' + p.id));
-    const choisirPersonne = (id) => () => {
-      const cle = 'p:' + id;
+    // En « Répartir », chaque puce s'ajoute ou s'enlève ; sinon elle remplace le choix
+    const basculer = (cle) => () => {
       if (f.repartir) {
-        if (f.pour.has(cle)) f.pour.delete(cle); else f.pour.add(cle);
+        if (f.pour.has(cle)) { f.pour.delete(cle); f.saisis.delete(cle); } else f.pour.add(cle);
       } else {
         f.pour = new Set([cle]);
+        if (cle.startsWith('p:')) f.maison = false;
       }
-      f.maison = false;
+      f.fixe = false;
       dessinerPour();
     };
     const categories = listes.categories.filter((c) => c.actif || f.pour.has('c:' + c.id));
     const nouvelle = !op;
-    const choisies = personnes.filter((p) => f.pour.has('p:' + p.id));
-    const total = lireMontant(champMontant.value);
+    const charges = listes.charges.filter((c) => c.fin === null || c.fin > mois);
     remplir(zonePour,
       el('div', { class: 'pour-haut' },
         el('h3', { text: 'Pour' }),
-        nouvelle ? el('label', { class: 'case-a-cocher' },
+        nouvelle && !f.fixe ? el('label', { class: 'case-a-cocher' },
           el('input', { type: 'checkbox', checked: f.repartir, onchange: (e) => {
             f.repartir = e.target.checked;
-            if (f.repartir) { f.maison = false; f.pour = new Set([...f.pour].filter((k) => k.startsWith('p:'))); }
-            else if (f.pour.size > 1) f.pour = new Set([[...f.pour][0]]);
+            f.saisis.clear();
+            if (!f.repartir && f.pour.size > 1) f.pour = new Set([[...f.pour][0]]);
             dessinerPour();
           } }), 'Répartir entre plusieurs') : null),
       el('div', { class: 'puces' },
-        ...personnes.map((p) => puce(p.nom, f.pour.has('p:' + p.id), choisirPersonne(p.id), 'fonce')),
-        puce('Maison…', f.maison, () => { f.maison = true; f.repartir = false; f.pour = new Set([...f.pour].filter((k) => k.startsWith('c:'))); dessinerPour(); }, 'fonce')),
-      f.maison ? el('span', { class: 'sous-titre', text: 'Catégorie' }) : null,
-      f.maison ? el('div', { class: 'puces' }, ...categories.map((c) =>
-        puce(c.nom, f.pour.has('c:' + c.id), () => { f.pour = new Set(['c:' + c.id]); dessinerPour(); }))) : null,
-      f.repartir && choisies.length >= 2 && total ? resumeRepartition(total, choisies) : null);
+        ...personnes.map((p) => puce(p.nom, f.pour.has('p:' + p.id), basculer('p:' + p.id), 'fonce')),
+        puce('Maison…', f.maison, () => {
+          f.maison = f.repartir ? !f.maison : true;
+          f.fixe = false;
+          if (!f.repartir) f.pour = new Set([...f.pour].filter((k) => k.startsWith('c:')));
+          dessinerPour();
+        }, 'fonce'),
+        nouvelle && f.sens < 0 && !f.repartir ? puce('Fixe…', f.fixe, () => {
+          f.fixe = true; f.maison = false; f.pour = new Set(); dessinerPour();
+        }, 'fonce') : null),
+      f.maison ? el('span', { class: 'sous-titre', text: f.repartir ? 'Catégories (plusieurs possibles)' : 'Catégorie' }) : null,
+      f.maison ? el('div', { class: 'puces' }, ...categories.map((c) => puce(c.nom, f.pour.has('c:' + c.id), basculer('c:' + c.id)))) : null,
+      f.fixe ? zoneFixe(charges) : null,
+      f.repartir ? zoneRepartition() : null);
   }
 
-  function resumeRepartition(total, choisies) {
-    const montants = parts(total, choisies.length);
-    const egal = montants.every((m) => m === montants[0]);
-    return el('div', { class: 'resume-repartition' },
-      el('strong', { text: euros(total) + ' ÷ ' + choisies.length + ' = ' + euros(montants[0]) + ' chacun' }),
-      ' · ' + choisies.length + ' lignes seront créées : ' + choisies.map((p) => p.nom).join(', ') + '.',
-      egal ? null : el('span', { class: 'aide bloc', text: 'Ça ne tombe pas juste : ' + choisies[choisies.length - 1].nom + ' a ' + euros(montants[montants.length - 1]) + '.' }));
+  // Puce « Fixe… » : la dépense devient un paiement de la charge choisie, pour le mois de la date
+  function zoneFixe(charges) {
+    const groupes = [];
+    charges.forEach((c) => {
+      let g = groupes.find((x) => x.nom === c.groupe);
+      if (!g) { g = { nom: c.groupe, charges: [] }; groupes.push(g); }
+      g.charges.push(c);
+    });
+    const valeur = champFixe.value;
+    remplir(champFixe, el('option', { value: '', text: 'Choisis une charge…' }),
+      ...groupes.map((g) => el('optgroup', { label: g.nom }, ...g.charges.map((c) => el('option', { value: String(c.id), text: c.nom })))));
+    champFixe.value = valeur;
+    return el('div', { class: 'formulaire' },
+      ...champ('dep-fixe', 'Charge fixe', champFixe),
+      el('p', { class: 'aide', text: 'Payé avec ce qui est choisi plus haut, et retiré de la réserve de la charge. '
+        + 'La note dit de quoi il s\'agit (ex. « Emma »). Pour corriger : Fixes, en touchant la charge.' }));
   }
 
-  function tout() { dessinerSens(); dessinerMoyen(); dessinerPour(); }
+  // « Répartir » : un montant par ligne, préremplis à parts égales ; la dernière ligne prend le reste
+  const resteRepartition = el('p', { class: 'resume-repartition', id: 'dep-reste' });
+  function montantsRepartition() {
+    const total = lireMontant(champMontant.value) || 0;
+    const cles = [...f.pour];
+    const egaux = cles.length ? parts(total, cles.length) : [];
+    const montants = cles.map((k, i) => (i < cles.length - 1
+      ? (f.saisis.has(k) ? lireMontant(f.saisis.get(k)) : egaux[i]) : null));
+    const autres = montants.slice(0, -1);
+    const dernier = autres.some((m) => m === null) ? null : total - autres.reduce((s, m) => s + m, 0);
+    if (cles.length) montants[cles.length - 1] = dernier;
+    return { cles, montants, total };
+  }
+  function majReste() {
+    const { cles, montants } = montantsRepartition();
+    const dernier = montants[cles.length - 1];
+    resteRepartition.classList.toggle('erreur', dernier === null || dernier <= 0);
+    resteRepartition.textContent = cles.length < 2 ? 'Choisis au moins deux personnes ou catégories.'
+      : dernier === null ? 'Un montant est invalide.'
+      : dernier <= 0 ? 'Les montants dépassent le total.'
+      : nomDeCle(cles[cles.length - 1]) + ' : ' + euros(dernier) + ' (le reste)';
+  }
+  function zoneRepartition() {
+    const { cles, montants } = montantsRepartition();
+    const lignes = cles.slice(0, -1).map((k, i) => {
+      const input = el('input', { inputmode: 'decimal', autocomplete: 'off', class: 'a-droite', 'aria-label': 'Montant pour ' + nomDeCle(k),
+        value: f.saisis.has(k) ? f.saisis.get(k) : (montants[i] ? montantPourChamp(montants[i]) : '') });
+      input.addEventListener('input', () => { f.saisis.set(k, input.value); majReste(); });
+      return el('div', { class: 'depart-ligne' }, el('span', { text: nomDeCle(k) }), input);
+    });
+    majReste();
+    return el('div', { class: 'formulaire' }, ...lignes, resteRepartition);
+  }
+
+  function tout() { dessinerSens(); dessinerMoyen(); dessinerPour(); zoneMutuelle.hidden = f.sens > 0; zoneRegulier.hidden = f.sens < 0; }
   champDate.addEventListener('change', () => { f.releve = null; dessinerMoyen(); dessinerPour(); });
-  champMontant.addEventListener('input', () => { if (f.repartir) dessinerPour(); });
+  champMontant.addEventListener('input', () => { if (f.repartir) { f.saisis.clear(); dessinerPour(); } });
   if (!versement) tout();
 
   // Enregistrer
@@ -399,10 +469,38 @@ async function feuilleDepense(op, choix = {}) {
         'Versement modifié');
     }
     if (!f.moyen) { erreur.textContent = 'Choisis avec quoi c\'est payé.'; return; }
-    if (f.pour.size === 0) { erreur.textContent = f.maison ? 'Choisis une catégorie.' : 'Choisis pour qui.'; return; }
-    if (f.repartir && f.pour.size < 2) { erreur.textContent = 'Pour répartir, choisis au moins deux personnes.'; return; }
-
+    // Part que la mutuelle doit rendre (facultatif) : devient un remboursement attendu
+    const mutuelle = champMutuelle.value.trim() ? lireMontant(champMutuelle.value) : 0;
+    if (mutuelle === null || mutuelle > total) { erreur.textContent = 'À récupérer : montant invalide (pas plus que la dépense).'; return; }
     const [sorte, idMoyen] = f.moyen.split(':');
+
+    if (f.fixe) {
+      const charge = listes.charges.find((c) => String(c.id) === champFixe.value);
+      if (!charge) { erreur.textContent = 'Choisis la charge fixe.'; return; }
+      if (!await ecrireDepense(client.rpc('payer_partie', { p_charge_id: charge.id, p_mois: moisDe(champDate.value), p_montant: total,
+        p_date: champDate.value, p_compte_id: sorte === 'compte' ? Number(idMoyen) : null, p_carte_id: sorte === 'carte' ? Number(idMoyen) : null,
+        p_note: note }), charge.nom + ' : ' + euros(total) + ' payés (réserve de la charge)')) return;
+      ecrireMemoire('depenses_moyen', f.moyen);
+      await remboursementAttendu(mutuelle, note || charge.nom, champDate.value);
+      return;
+    }
+    if (f.pour.size === 0) { erreur.textContent = f.maison ? 'Choisis une catégorie.' : 'Choisis pour qui.'; return; }
+    if (f.repartir && f.pour.size < 2) { erreur.textContent = 'Pour répartir, choisis au moins deux personnes ou catégories.'; return; }
+
+    // Don régulier : enregistré une fois, puis versé tout seul chaque mois (le mois de la date compris)
+    if (!op && f.sens > 0 && caseRegulier.checked) {
+      const [cle] = [...f.pour];
+      if (f.repartir || !cle.startsWith('p:') || sorte !== 'compte') {
+        erreur.textContent = 'Un don régulier va à une seule personne, sur un compte (pas une carte).'; return;
+      }
+      if (!await ecrireDepense(client.from('dons_reguliers').insert({ personne_id: Number(cle.slice(2)), compte_id: Number(idMoyen),
+        montant: total, note: note || 'Don régulier', a_partir_de: moisDe(champDate.value) }),
+        'Don régulier : ' + euros(total) + ' le 1er de chaque mois')) return;
+      jourDesAutomatismes = null; // relancer les automatismes : la ligne du mois arrive tout de suite
+      await lancerAutomatismes();
+      await dessinerDepenses();
+      return;
+    }
     const commun = {
       date: champDate.value, note,
       compte_id: sorte === 'compte' ? Number(idMoyen) : null,
@@ -419,16 +517,29 @@ async function feuilleDepense(op, choix = {}) {
       return ecrireDepense(client.from('operations').update({ ...commun, ...pour(cle), montant: f.sens * total }).eq('id', op.id),
         'Modifié');
     }
-    // Nouvelle ligne (ou une par personne) : un seul envoi, donc tout ou rien
-    const cles = listes.personnes.map((p) => 'p:' + p.id).filter((k) => f.pour.has(k));
-    const lignes = f.repartir
-      ? parts(total, cles.length).map((m, i) => ({ ...commun, ...pour(cles[i]), type: 'depense', montant: f.sens * m }))
-      : [{ ...commun, ...pour([...f.pour][0]), type: 'depense', montant: f.sens * total }];
+    // Nouvelle ligne (ou une par personne ou catégorie) : un seul envoi, donc tout ou rien
+    let lignes;
+    if (f.repartir) {
+      const { cles, montants } = montantsRepartition();
+      if (montants.some((m) => m === null || m <= 0)) { erreur.textContent = 'Répartition : chaque montant doit être positif, et leur somme égale au total.'; return; }
+      lignes = cles.map((k, i) => ({ ...commun, ...pour(k), type: 'depense', montant: f.sens * montants[i] }));
+    } else {
+      lignes = [{ ...commun, ...pour([...f.pour][0]), type: 'depense', montant: f.sens * total }];
+    }
     if (await ecrireDepense(client.from('operations').insert(lignes),
       lignes.length > 1 ? lignes.length + ' lignes enregistrées' : (f.sens < 0 ? 'Dépense enregistrée' : 'Rentrée enregistrée'))) {
       ecrireMemoire('depenses_moyen', f.moyen);
+      if (f.sens < 0) await remboursementAttendu(mutuelle, note || [...f.pour].map(nomDeCle).join(', '), champDate.value);
     }
   }
+
+  // Ligne versée par un don régulier : on peut arrêter le don (plus rien à partir du mois prochain)
+  const idDon = op && op.auto_cle && op.auto_cle.startsWith('don:') ? Number(op.auto_cle.split(':')[1]) : null;
+  const arreterDon = idDon ? el('section', { class: 'carte formulaire' },
+    el('p', { class: 'aide', text: 'Don régulier, versé tout seul le 1er du mois. Supprimée, cette ligne ne revient pas.' }),
+    el('button', { type: 'button', class: 'bouton-secondaire', onclick: () => ecrireDepense(
+      client.from('dons_reguliers').update({ fin: moisDe(aujourdhui()) }).eq('id', idDon),
+      'Don régulier arrêté : plus rien à partir du mois prochain') }, 'Arrêter ce don régulier')) : null;
 
   // Supprimer en deux touchers
   const supprimer = op ? el('button', { type: 'button', class: 'bouton-danger' }, 'Supprimer') : null;
@@ -447,11 +558,25 @@ async function feuilleDepense(op, choix = {}) {
       ...champ('dep-date', 'Date', champDate)),
     versement ? null : el('section', { class: 'carte' }, zoneMoyen),
     versement ? null : el('section', { class: 'carte' }, zonePour),
-    el('section', { class: 'carte formulaire' }, ...champ('dep-note', 'Note (facultatif)', champNote)),
+    arreterDon,
+    el('section', { class: 'carte formulaire' }, ...champ('dep-note', 'Note (facultatif)', champNote),
+      !op && !versement ? zoneMutuelle : null,
+      !op && !versement ? zoneRegulier : null),
     erreur,
     el('div', { class: 'boutons' }, el('button', { type: 'submit', class: 'bouton-principal' }, 'Enregistrer'), supprimer));
   formulaire.addEventListener('submit', (e) => { e.preventDefault(); enregistrer(); });
   ouvrirFeuille(op ? (versement ? (op.auto_cle ? 'Argent de poche' : 'Budget') : 'Modifier') : 'Nouvelle dépense', formulaire);
+}
+
+// Après une dépense : ce que la mutuelle doit rendre devient un remboursement attendu (Avoirs → On me doit)
+async function remboursementAttendu(montant, quoi, date) {
+  if (!montant) return;
+  const libelle = ('Mutuelle · ' + (quoi || 'soins')).slice(0, 60);
+  if (await reussir(client.from('remboursements').insert({ libelle, montant, date }))) {
+    afficherMessage(euros(montant) + ' à récupérer de la mutuelle');
+  } else {
+    afficherMessage('La dépense est enregistrée, mais pas le remboursement attendu : ajoute-le dans Avoirs → On me doit.', true);
+  }
 }
 
 // Écrit dans la base ; si tout va bien : ferme la feuille, message, redessine
