@@ -1,8 +1,10 @@
-// Onglet Dépenses : vues Personnes et Maison, fenêtre « + Dépense », enveloppe Vacances.
-// La vue Poches est dans poches.js.
+// Onglet Dépenses : vues Personnes et Maison, fenêtre « + Dépense », enveloppe Vacances (anciennes).
+// La vue Poches est dans poches.js, la vue Voyages dans voyages.js.
 
 const dep = {
-  vue: 'personnes',     // 'personnes', 'maison' ou 'poches'
+  vue: 'personnes',     // 'personnes', 'maison', 'poches' ou 'voyages' (voyages.js)
+  voyage: null,         // voyage ouvert dans la vue Voyages
+  voyageCategorie: null, // catégorie ouverte dans ce voyage (null = tout le voyage)
   mois: null,           // mois affiché, "AAAA-MM-01"
   depart: null,         // date de départ de l'appli
   listes: null,         // comptes, cartes, personnes, catégories
@@ -14,7 +16,7 @@ const dep = {
 };
 
 // Colonnes lues pour une ligne (dépense, versement, retrait…)
-const COLONNES_OP = 'id, date, montant, type, statut, compte_id, carte_id, releve, personne_id, categorie_id, note, groupe, auto_cle';
+const COLONNES_OP = 'id, date, montant, type, statut, compte_id, carte_id, releve, personne_id, categorie_id, note, groupe, auto_cle, voyage_id, voyage_categorie_id';
 
 ONGLETS.depenses = {
   async afficher(conteneur) {
@@ -37,15 +39,17 @@ function moisPermisDep(mois) {
 // Listes pour les menus et les noms (gardées pendant la session)
 async function listesDepenses() {
   if (dep.listes) return dep.listes;
-  const [comptes, cartes, personnes, categories, charges] = await Promise.all([
+  const [comptes, cartes, personnes, categories, charges, voyages, voyageCategories] = await Promise.all([
     demander(client.from('comptes').select('id, nom, type, actif, ordre').order('ordre').order('id')),
     demander(client.from('cartes').select('id, nom, mode, jour_fin, delai_jours').order('id')),
     demander(client.from('personnes').select('id, nom, type, debut, fin').order('ordre').order('id')),
     demander(client.from('categories').select('id, nom, actif').order('ordre').order('id')),
-    demander(client.from('charges').select('id, nom, groupe, ordre, fin').order('ordre').order('id'))
+    demander(client.from('charges').select('id, nom, groupe, ordre, fin').order('ordre').order('id')),
+    demander(client.from('voyages').select('id, nom, debut, fin').order('debut', { ascending: false }).order('id')),
+    demander(client.from('voyage_categories').select('id, nom, ordre').order('ordre').order('id'))
   ]);
-  if (!comptes || !cartes || !personnes || !categories || !charges) return null;
-  dep.listes = { comptes, cartes, personnes, categories, charges };
+  if (!comptes || !cartes || !personnes || !categories || !charges || !voyages || !voyageCategories) return null;
+  dep.listes = { comptes, cartes, personnes, categories, charges, voyages, voyageCategories };
   return dep.listes;
 }
 
@@ -63,7 +67,7 @@ function eurosSigne(centimes) {
 async function dessinerDepenses() {
   const c = dep.conteneur;
   const choix = el('div', { class: 'segments', role: 'group', 'aria-label': 'Vue' },
-    ...[['personnes', 'Personnes'], ['maison', 'Maison'], ['poches', 'Poches']].map(([v, t]) =>
+    ...[['personnes', 'Personnes'], ['maison', 'Maison'], ['poches', 'Poches'], ['voyages', 'Voyages']].map(([v, t]) =>
       el('button', { type: 'button', 'aria-pressed': String(dep.vue === v), onclick: () => { dep.vue = v; dessinerDepenses(); } }, t)));
   const precedent = ajouterMois(dep.mois, -1);
   const suivant = ajouterMois(dep.mois, 1);
@@ -74,9 +78,13 @@ async function dessinerDepenses() {
     el('button', { type: 'button', class: 'bouton-icone', 'aria-label': 'Mois suivant', disabled: !moisPermisDep(suivant),
       onclick: () => { dep.mois = suivant; dessinerDepenses(); } }, icone('droite')));
   const ajouter = el('button', { type: 'button', class: 'bouton-fonce', onclick: () => feuilleDepense(null) }, '+ Dépense');
-  const vacances = dep.vue === 'personnes'
-    ? el('button', { type: 'button', class: 'bouton-secondaire', onclick: () => feuilleVacances(null) }, '+ Vacances') : null;
-  const entete = enTete('Dépenses', [choix, selecteur], [vacances, ajouter].filter(Boolean));
+  // « + Vacances » est remplacé par la vue Voyages (les enveloppes déjà créées restent modifiables)
+  const entete = enTete('Dépenses', [choix, selecteur], [ajouter]);
+
+  if (dep.vue === 'voyages') {
+    await dessinerVoyages(c, choix, ajouter); // voyages.js
+    return;
+  }
 
   if (dep.vue === 'maison') {
     await dessinerMaison(c, entete, suivant);
@@ -147,6 +155,7 @@ function colonnePersonne(p, lignes, listes) {
 // Nom du moyen de paiement d'une ligne
 function moyenDe(o, listes) {
   if (o.type === 'versement') return 'automatique';
+  if (o.type === 'deja_paye') return 'déjà payé';
   if (o.carte_id) { const c = listes.cartes.find((x) => x.id === o.carte_id); return c ? c.nom : 'carte'; }
   if (o.compte_id) { const c = listes.comptes.find((x) => x.id === o.compte_id); return c ? c.nom : 'compte'; }
   return o.type === 'depart' ? 'départ' : '';
@@ -268,8 +277,9 @@ async function feuilleDepense(op, choix = {}) {
   const f = {
     sens: op ? (op.montant >= 0 ? 1 : -1) : -1,
     moyen: op ? (op.carte_id ? 'carte:' + op.carte_id : op.compte_id ? 'compte:' + op.compte_id : null) : lireMemoire('depenses_moyen'),
-    pour: new Set(op ? [op.personne_id ? 'p:' + op.personne_id : 'c:' + op.categorie_id]
+    pour: new Set(op ? (op.voyage_id ? [] : [op.personne_id ? 'p:' + op.personne_id : 'c:' + op.categorie_id])
                      : choix.categorie ? ['c:' + choix.categorie] : []),
+    voyage: !!((op && op.voyage_id) || choix.voyage), // la dépense est pour un voyage (puce « Voyage… »)
     maison: !!((op && op.categorie_id) || choix.categorie),
     repartir: false,
     fixe: false,          // la dépense est un paiement d'une charge fixe (puce « Fixe… »)
@@ -291,11 +301,21 @@ async function feuilleDepense(op, choix = {}) {
   const champNote = el('input', { id: 'dep-note', autocomplete: 'off', maxlength: '200', value: op && op.note ? op.note : '' });
   const champMutuelle = el('input', { id: 'dep-mutuelle', inputmode: 'decimal', autocomplete: 'off', placeholder: '0,00' });
   const champFixe = el('select', { id: 'dep-fixe' });
+  // Voyage : le voyage, sa catégorie, et « déjà payé » (ne touche aucun compte)
+  const champVoyage = el('select', { id: 'dep-voyage' },
+    ...listes.voyages.map((x) => el('option', { value: String(x.id), text: x.nom })));
+  champVoyage.value = String(op && op.voyage_id ? op.voyage_id : choix.voyage || (listes.voyages[0] || {}).id || '');
+  const champCatVoyage = el('select', { id: 'dep-voyage-cat' },
+    ...listes.voyageCategories.map((x) => el('option', { value: String(x.id), text: x.nom })));
+  if (op && op.voyage_categorie_id) champCatVoyage.value = String(op.voyage_categorie_id);
+  else if (choix.voyageCategorie) champCatVoyage.value = String(choix.voyageCategorie);
+  const caseDeja = el('input', { type: 'checkbox', id: 'dep-deja', checked: !!(op && op.type === 'deja_paye') });
+  caseDeja.addEventListener('change', () => majDeja());
   // « + Rentrée » : don régulier (ex. 15 € par mois), versé tout seul le 1er de chaque mois
   const caseRegulier = el('input', { type: 'checkbox', id: 'dep-regulier' });
   const zoneRegulier = el('div', { class: 'formulaire' },
     el('label', { class: 'case-a-cocher' }, caseRegulier, 'Tous les mois (versé tout seul le 1er)'),
-    el('p', { class: 'aide', text: 'Pour un don régulier, ex. 15 € par mois d\'Annette pour Régine : il arrivera tout seul '
+    el('p', { class: 'aide', text: 'Pour un don régulier, ex. 15 € par mois d\'une personne pour une autre : il arrivera tout seul '
       + 'dans l\'enveloppe et sur le compte choisi, le 1er de chaque mois. Le carnet du donneur ne bouge pas.' }));
   const zoneMutuelle = el('div', { class: 'formulaire', id: 'zone-mutuelle' },
     ...champ('dep-mutuelle', 'À récupérer de la mutuelle (facultatif, €)', champMutuelle),
@@ -312,7 +332,7 @@ async function feuilleDepense(op, choix = {}) {
   function dessinerSens() {
     remplir(zoneSens, el('div', { class: 'segments', role: 'group', 'aria-label': 'Sens' },
       el('button', { type: 'button', 'aria-pressed': String(f.sens < 0), onclick: () => { f.sens = -1; tout(); } }, '− Dépense'),
-      el('button', { type: 'button', 'aria-pressed': String(f.sens > 0), onclick: () => { f.sens = 1; f.fixe = false; tout(); } }, '+ Rentrée')));
+      el('button', { type: 'button', 'aria-pressed': String(f.sens > 0), onclick: () => { f.sens = 1; f.fixe = false; f.voyage = false; tout(); } }, '+ Rentrée')));
   }
 
   function dessinerMoyen() {
@@ -367,6 +387,7 @@ async function feuilleDepense(op, choix = {}) {
         if (cle.startsWith('p:')) f.maison = false;
       }
       f.fixe = false;
+      f.voyage = false;
       dessinerPour();
     };
     const categories = listes.categories.filter((c) => c.actif || f.pour.has('c:' + c.id));
@@ -375,7 +396,7 @@ async function feuilleDepense(op, choix = {}) {
     remplir(zonePour,
       el('div', { class: 'pour-haut' },
         el('h3', { text: 'Pour' }),
-        nouvelle && !f.fixe ? el('label', { class: 'case-a-cocher' },
+        nouvelle && !f.fixe && !f.voyage ? el('label', { class: 'case-a-cocher' },
           el('input', { type: 'checkbox', checked: f.repartir, onchange: (e) => {
             f.repartir = e.target.checked;
             f.saisis.clear();
@@ -387,16 +408,33 @@ async function feuilleDepense(op, choix = {}) {
         puce('Maison…', f.maison, () => {
           f.maison = f.repartir ? !f.maison : true;
           f.fixe = false;
+          f.voyage = false;
           if (!f.repartir) f.pour = new Set([...f.pour].filter((k) => k.startsWith('c:')));
           dessinerPour();
         }, 'fonce'),
         nouvelle && f.sens < 0 && !f.repartir ? puce('Fixe…', f.fixe, () => {
-          f.fixe = true; f.maison = false; f.pour = new Set(); dessinerPour();
+          f.fixe = true; f.maison = false; f.voyage = false; f.pour = new Set(); dessinerPour();
+        }, 'fonce') : null,
+        f.sens < 0 && !f.repartir && (listes.voyages.length || f.voyage) ? puce('Voyage…', f.voyage, () => {
+          f.voyage = true; f.maison = false; f.fixe = false; f.pour = new Set(); dessinerPour();
         }, 'fonce') : null),
       f.maison ? el('span', { class: 'sous-titre', text: f.repartir ? 'Catégories (plusieurs possibles)' : 'Catégorie' }) : null,
       f.maison ? el('div', { class: 'puces' }, ...categories.map((c) => puce(c.nom, f.pour.has('c:' + c.id), basculer('c:' + c.id)))) : null,
       f.fixe ? zoneFixe(charges) : null,
+      f.voyage ? el('div', { class: 'formulaire' },
+        ...champ('dep-voyage', 'Voyage', champVoyage), ...champ('dep-voyage-cat', 'Catégorie du voyage', champCatVoyage),
+        !op || op.type === 'deja_paye' ? el('label', { class: 'case-a-cocher' }, caseDeja, 'Déjà payé (ne touche aucun compte)') : null,
+        el('p', { class: 'aide', text: 'Déjà payé : payé avant l\'appli ou par quelqu\'un d\'autre. Une dépense déjà encodée dans l\'appli '
+          + 'ne se retape pas : touche-la et choisis « Voyage… ».' })) : null,
       f.repartir ? zoneRepartition() : null);
+    majDeja();
+  }
+
+  // « Déjà payé » : pas de moyen de paiement ni de mutuelle (la case ne vaut que pour un voyage)
+  function majDeja() {
+    if (!f.voyage) caseDeja.checked = false;
+    zoneMoyen.hidden = caseDeja.checked;
+    zoneMutuelle.hidden = caseDeja.checked || f.sens > 0;
   }
 
   // Puce « Fixe… » : la dépense devient un paiement de la charge choisie, pour le mois de la date
@@ -414,7 +452,7 @@ async function feuilleDepense(op, choix = {}) {
     return el('div', { class: 'formulaire' },
       ...champ('dep-fixe', 'Charge fixe', champFixe),
       el('p', { class: 'aide', text: 'Payé avec ce qui est choisi plus haut, et retiré de la réserve de la charge. '
-        + 'La note dit de quoi il s\'agit (ex. « Emma »). Pour corriger : Fixes, en touchant la charge.' }));
+        + 'La note dit de quoi il s\'agit (ex. « anniversaire »). Pour corriger : Fixes, en touchant la charge.' }));
   }
 
   // « Répartir » : un montant par ligne, préremplis à parts égales ; la dernière ligne prend le reste
@@ -451,7 +489,7 @@ async function feuilleDepense(op, choix = {}) {
     return el('div', { class: 'formulaire' }, ...lignes, resteRepartition);
   }
 
-  function tout() { dessinerSens(); dessinerMoyen(); dessinerPour(); zoneMutuelle.hidden = f.sens > 0; zoneRegulier.hidden = f.sens < 0; }
+  function tout() { dessinerSens(); dessinerMoyen(); dessinerPour(); zoneRegulier.hidden = f.sens < 0; }
   champDate.addEventListener('change', () => { f.releve = null; dessinerMoyen(); dessinerPour(); });
   champMontant.addEventListener('input', () => { if (f.repartir) { f.saisis.clear(); dessinerPour(); } });
   if (!versement) tout();
@@ -467,6 +505,14 @@ async function feuilleDepense(op, choix = {}) {
     if (versement) {
       return ecrireDepense(client.from('operations').update({ date: champDate.value, montant: total, note }).eq('id', op.id),
         'Versement modifié');
+    }
+    // Voyage « déjà payé » : compte dans le voyage, ne touche aucun compte
+    if (f.voyage && caseDeja.checked) {
+      if (!champVoyage.value) { erreur.textContent = 'Crée d\'abord un voyage (Dépenses → Voyages).'; return; }
+      const ligne = { type: 'deja_paye', date: champDate.value, note, montant: -total, compte_id: null, carte_id: null, releve: null,
+        personne_id: null, categorie_id: null, voyage_id: Number(champVoyage.value), voyage_categorie_id: Number(champCatVoyage.value) };
+      return ecrireDepense(op ? client.from('operations').update(ligne).eq('id', op.id) : client.from('operations').insert(ligne),
+        op ? 'Modifié' : 'Ajouté au voyage (déjà payé)');
     }
     if (!f.moyen) { erreur.textContent = 'Choisis avec quoi c\'est payé.'; return; }
     // Part que la mutuelle doit rendre (facultatif) : devient un remboursement attendu
@@ -484,7 +530,8 @@ async function feuilleDepense(op, choix = {}) {
       await remboursementAttendu(mutuelle, note || charge.nom, champDate.value);
       return;
     }
-    if (f.pour.size === 0) { erreur.textContent = f.maison ? 'Choisis une catégorie.' : 'Choisis pour qui.'; return; }
+    if (f.voyage && !champVoyage.value) { erreur.textContent = 'Crée d\'abord un voyage (Dépenses → Voyages).'; return; }
+    if (!f.voyage && f.pour.size === 0) { erreur.textContent = f.maison ? 'Choisis une catégorie.' : 'Choisis pour qui.'; return; }
     if (f.repartir && f.pour.size < 2) { erreur.textContent = 'Pour répartir, choisis au moins deux personnes ou catégories.'; return; }
 
     // Don régulier : enregistré une fois, puis versé tout seul chaque mois (le mois de la date compris)
@@ -507,15 +554,16 @@ async function feuilleDepense(op, choix = {}) {
       carte_id: sorte === 'carte' ? Number(idMoyen) : null,
       releve: sorte === 'carte' ? f.releve : null // null = la base le calcule d'après la date
     };
-    const pour = (cle) => ({
-      personne_id: cle.startsWith('p:') ? Number(cle.slice(2)) : null,
-      categorie_id: cle.startsWith('c:') ? Number(cle.slice(2)) : null
-    });
+    // Pour qui / pour quoi : une personne, une catégorie Maison ou un voyage (les autres restent vides)
+    const pour = (cle) => f.voyage
+      ? { personne_id: null, categorie_id: null, voyage_id: Number(champVoyage.value), voyage_categorie_id: Number(champCatVoyage.value) }
+      : { personne_id: cle.startsWith('p:') ? Number(cle.slice(2)) : null,
+          categorie_id: cle.startsWith('c:') ? Number(cle.slice(2)) : null, voyage_id: null, voyage_categorie_id: null };
 
     if (op) {
-      const [cle] = [...f.pour];
-      return ecrireDepense(client.from('operations').update({ ...commun, ...pour(cle), montant: f.sens * total }).eq('id', op.id),
-        'Modifié');
+      const [cle] = f.voyage ? [''] : [...f.pour];
+      return ecrireDepense(client.from('operations').update({ ...commun, ...pour(cle), type: 'depense', montant: f.sens * total }).eq('id', op.id),
+        f.voyage && !op.voyage_id ? 'Mis dans le voyage' : 'Modifié');
     }
     // Nouvelle ligne (ou une par personne ou catégorie) : un seul envoi, donc tout ou rien
     let lignes;
@@ -524,12 +572,13 @@ async function feuilleDepense(op, choix = {}) {
       if (montants.some((m) => m === null || m <= 0)) { erreur.textContent = 'Répartition : chaque montant doit être positif, et leur somme égale au total.'; return; }
       lignes = cles.map((k, i) => ({ ...commun, ...pour(k), type: 'depense', montant: f.sens * montants[i] }));
     } else {
-      lignes = [{ ...commun, ...pour([...f.pour][0]), type: 'depense', montant: f.sens * total }];
+      lignes = [{ ...commun, ...pour(f.voyage ? '' : [...f.pour][0]), type: 'depense', montant: f.sens * total }];
     }
     if (await ecrireDepense(client.from('operations').insert(lignes),
       lignes.length > 1 ? lignes.length + ' lignes enregistrées' : (f.sens < 0 ? 'Dépense enregistrée' : 'Rentrée enregistrée'))) {
       ecrireMemoire('depenses_moyen', f.moyen);
-      if (f.sens < 0) await remboursementAttendu(mutuelle, note || [...f.pour].map(nomDeCle).join(', '), champDate.value);
+      const quoi = f.voyage ? (listes.voyages.find((x) => String(x.id) === champVoyage.value) || {}).nom : [...f.pour].map(nomDeCle).join(', ');
+      if (f.sens < 0) await remboursementAttendu(mutuelle, note || quoi, champDate.value);
     }
   }
 
