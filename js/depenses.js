@@ -154,6 +154,7 @@ function colonnePersonne(p, lignes, listes) {
 
 // Nom du moyen de paiement d'une ligne
 function moyenDe(o, listes) {
+  if (estDonCarnet(o)) return 'don régulier';
   if (o.type === 'versement') return 'automatique';
   if (o.type === 'deja_paye') return 'déjà payé';
   if (o.carte_id) { const c = listes.cartes.find((x) => x.id === o.carte_id); return c ? c.nom : 'carte'; }
@@ -176,7 +177,7 @@ function lignePersonne(o, listes) {
   return el('button', {
     type: 'button', class: 'dep-ligne',
     onclick: () => {
-      if (o.type === 'depense' || o.type === 'versement') feuilleDepense(o);
+      if (o.type === 'depense' || o.type === 'versement' || estDonCarnet(o)) feuilleDepense(o);
       else afficherMessage('Cette ligne se corrige dans l\'onglet Avoirs.');
     }
   },
@@ -268,9 +269,15 @@ function parts(total, n) {
 }
 
 // op : la ligne à modifier (null pour une nouvelle). choix : { categorie } pour « + Ticket ».
+// Ligne d'un don régulier à la charge d'un carnet (deux lignes liées, sans compte, script 19)
+function estDonCarnet(o) {
+  return !!(o.groupe && o.auto_cle && o.auto_cle.startsWith('don:'));
+}
+
 async function feuilleDepense(op, choix = {}) {
   const listes = await listesDepenses();
   if (!listes) return;
+  if (op && estDonCarnet(op)) { feuilleDonCarnet(op, listes); return; }
   const versement = op && op.type === 'versement';
 
   // État du formulaire
@@ -313,10 +320,20 @@ async function feuilleDepense(op, choix = {}) {
   caseDeja.addEventListener('change', () => majDeja());
   // « + Rentrée » : don régulier (ex. 15 € par mois), versé tout seul le 1er de chaque mois
   const caseRegulier = el('input', { type: 'checkbox', id: 'dep-regulier' });
+  // D'où vient l'argent : reçu sur un compte, ou à la charge d'un carnet de dettes (sa dette augmente, aucun argent reçu)
+  const carnets = listes.personnes.filter((p) => p.type === 'dette' && (p.fin === null || p.fin >= moisDe(aujourdhui())));
+  const champCarnet = el('select', { id: 'dep-carnet' },
+    el('option', { value: '', text: 'Argent reçu, sur le compte choisi' }),
+    ...carnets.map((p) => el('option', { value: String(p.id), text: 'À la charge de ' + p.nom + ' (sa dette augmente)' })));
+  const zoneCarnet = el('div', { class: 'formulaire' }, ...champ('dep-carnet', 'D\'où vient l\'argent', champCarnet));
   const zoneRegulier = el('div', { class: 'formulaire' },
     el('label', { class: 'case-a-cocher' }, caseRegulier, 'Tous les mois (versé tout seul le 1er)'),
-    el('p', { class: 'aide', text: 'Pour un don régulier, ex. 15 € par mois d\'une personne pour une autre : il arrivera tout seul '
-      + 'dans l\'enveloppe et sur le compte choisi, le 1er de chaque mois. Le carnet du donneur ne bouge pas.' }));
+    zoneCarnet,
+    el('p', { class: 'aide', text: 'Ex. 15 € par mois d\'une personne pour une autre, ajouté tout seul le 1er de chaque mois dans l\'enveloppe. '
+      + 'Argent reçu : il arrive aussi sur le compte, le carnet du donneur ne bouge pas. '
+      + 'À la charge d\'un carnet : aucun argent n\'arrive, ce carnet doit autant de plus chaque mois.' }));
+  caseRegulier.addEventListener('change', () => majDeja());
+  champCarnet.addEventListener('change', () => majDeja());
   const zoneMutuelle = el('div', { class: 'formulaire', id: 'zone-mutuelle' },
     ...champ('dep-mutuelle', 'À récupérer de la mutuelle (facultatif, €)', champMutuelle),
     el('p', { class: 'aide', text: 'Ajouté aux remboursements attendus (Avoirs → On me doit), à cocher « Reçu » quand il arrive.' }));
@@ -324,6 +341,7 @@ async function feuilleDepense(op, choix = {}) {
 
   const zoneSens = el('div');
   const zoneMoyen = el('div', { class: 'formulaire' });
+  const carteMoyen = el('section', { class: 'carte' }, zoneMoyen); // cachée en entier quand il n'y a pas de moyen à choisir
   const zonePour = el('div', { class: 'formulaire' });
 
   const puce = (texte, actif, action, classe = '') =>
@@ -433,7 +451,9 @@ async function feuilleDepense(op, choix = {}) {
   // « Déjà payé » : pas de moyen de paiement ni de mutuelle (la case ne vaut que pour un voyage)
   function majDeja() {
     if (!f.voyage) caseDeja.checked = false;
-    zoneMoyen.hidden = caseDeja.checked;
+    zoneCarnet.hidden = !caseRegulier.checked;
+    // pas de « Reçu sur » / « Payé avec » pour un déjà payé, ni pour un don à la charge d'un carnet
+    carteMoyen.hidden = caseDeja.checked || (f.sens > 0 && caseRegulier.checked && champCarnet.value !== '');
     zoneMutuelle.hidden = caseDeja.checked || f.sens > 0;
   }
 
@@ -495,6 +515,13 @@ async function feuilleDepense(op, choix = {}) {
   if (!versement) tout();
 
   // Enregistrer
+  // Après un nouveau don régulier : relancer les automatismes, la ligne du mois arrive tout de suite
+  async function apresDon() {
+    jourDesAutomatismes = null;
+    await lancerAutomatismes();
+    await dessinerDepenses();
+  }
+
   async function enregistrer() {
     erreur.textContent = '';
     const total = lireMontant(champMontant.value);
@@ -513,6 +540,18 @@ async function feuilleDepense(op, choix = {}) {
         personne_id: null, categorie_id: null, voyage_id: Number(champVoyage.value), voyage_categorie_id: Number(champCatVoyage.value) };
       return ecrireDepense(op ? client.from('operations').update(ligne).eq('id', op.id) : client.from('operations').insert(ligne),
         op ? 'Modifié' : 'Ajouté au voyage (déjà payé)');
+    }
+    // Don régulier à la charge d'un carnet : aucun argent reçu, donc pas de compte
+    if (!op && f.sens > 0 && caseRegulier.checked && champCarnet.value) {
+      const [cle] = [...f.pour];
+      if (f.repartir || !cle || !cle.startsWith('p:')) { erreur.textContent = 'Un don régulier va à une seule personne.'; return; }
+      if (cle === 'p:' + champCarnet.value) { erreur.textContent = 'Choisis une autre personne que le carnet.'; return; }
+      const carnet = carnets.find((p) => String(p.id) === champCarnet.value);
+      if (!await ecrireDepense(client.from('dons_reguliers').insert({ personne_id: Number(cle.slice(2)), carnet_id: carnet.id,
+        montant: total, note: note || 'De ' + carnet.nom, a_partir_de: moisDe(champDate.value) }),
+        'Tous les mois : ' + euros(total) + ' de plus dû par ' + carnet.nom)) return;
+      await apresDon();
+      return;
     }
     if (!f.moyen) { erreur.textContent = 'Choisis avec quoi c\'est payé.'; return; }
     // Part que la mutuelle doit rendre (facultatif) : devient un remboursement attendu
@@ -543,9 +582,7 @@ async function feuilleDepense(op, choix = {}) {
       if (!await ecrireDepense(client.from('dons_reguliers').insert({ personne_id: Number(cle.slice(2)), compte_id: Number(idMoyen),
         montant: total, note: note || 'Don régulier', a_partir_de: moisDe(champDate.value) }),
         'Don régulier : ' + euros(total) + ' le 1er de chaque mois')) return;
-      jourDesAutomatismes = null; // relancer les automatismes : la ligne du mois arrive tout de suite
-      await lancerAutomatismes();
-      await dessinerDepenses();
+      await apresDon();
       return;
     }
     const commun = {
@@ -605,7 +642,7 @@ async function feuilleDepense(op, choix = {}) {
         : 'Budget de l\'enveloppe.' }) : zoneSens,
       el('div', { class: 'dep-montant-ligne' }, champMontant, el('span', { class: 'euro', text: '€' })),
       ...champ('dep-date', 'Date', champDate)),
-    versement ? null : el('section', { class: 'carte' }, zoneMoyen),
+    versement ? null : carteMoyen,
     versement ? null : el('section', { class: 'carte' }, zonePour),
     arreterDon,
     el('section', { class: 'carte formulaire' }, ...champ('dep-note', 'Note (facultatif)', champNote),
@@ -629,6 +666,33 @@ async function remboursementAttendu(montant, quoi, date) {
 }
 
 // Écrit dans la base ; si tout va bien : ferme la feuille, message, redessine
+// Don régulier à la charge d'un carnet : les deux lignes vont ensemble, on ne les modifie pas une par une
+async function feuilleDonCarnet(op, listes) {
+  const idDon = Number(op.auto_cle.split(':')[1]);
+  const lignes = await demander(client.from('operations').select('id, montant, personne_id').eq('groupe', op.groupe));
+  if (lignes === null) return;
+  const nom = (id) => (listes.personnes.find((p) => p.id === id) || {}).nom || '?';
+  const plus = lignes.find((l) => l.montant > 0), moins = lignes.find((l) => l.montant < 0);
+  const texte = plus && moins
+    ? nom(plus.personne_id) + ' : + ' + euros(plus.montant) + '. ' + nom(moins.personne_id) + ' doit ' + euros(-moins.montant) + ' de plus.'
+    : 'Ligne seule (l\'autre a été supprimée).';
+  let confirme = false;
+  const supprimer = el('button', { type: 'button', class: 'bouton-danger', onclick: (e) => {
+    if (!confirme) { confirme = true; e.target.textContent = 'Toucher encore pour supprimer'; return; }
+    ecrireDepense(client.from('operations').delete().eq('groupe', op.groupe), 'Mois supprimé (les deux lignes)');
+  } }, 'Supprimer ce mois (les deux lignes)');
+  ouvrirFeuille('Don régulier · ' + nomMois(moisDe(op.date)),
+    el('section', { class: 'carte formulaire' },
+      el('h3', { text: op.note || 'Don régulier' }),
+      el('p', { text: texte }),
+      el('p', { class: 'aide', text: 'Ajouté tout seul le 1er de chaque mois, sans argent reçu. Supprimé, ce mois ne revient pas. '
+        + 'Pour changer le montant : arrêter ce don, puis en créer un nouveau.' }),
+      el('button', { type: 'button', class: 'bouton-secondaire', onclick: () => ecrireDepense(
+        client.from('dons_reguliers').update({ fin: moisDe(aujourdhui()) }).eq('id', idDon),
+        'Don régulier arrêté : plus rien à partir du mois prochain') }, 'Arrêter ce don régulier')),
+    supprimer);
+}
+
 async function ecrireDepense(requete, message) {
   if (dep.occupe) return false; // évite le double toucher
   dep.occupe = true;
