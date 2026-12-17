@@ -80,7 +80,7 @@ begin
                            'categories', 'sources', 'charges', 'charges_prevu', 'charges_mois',
                            'reserve_ajustements', 'operations', 'automatismes', 'remboursements',
                            'verifications', 'placements', 'placements_valeurs', 'placements_mouvements',
-                           'compteurs', 'releves', 'dons_reguliers']
+                           'compteurs', 'releves', 'dons_reguliers', 'voyages', 'voyage_categories']
   loop
     r := pg_temp.en_tant_que(v_intrus, format('select count(*)::text from public.%I', t));
     insert into resultats (test, ok, obtenu) values ('compte de test : 0 ligne dans ' || t, r = '0', r);
@@ -94,6 +94,8 @@ begin
   r := pg_temp.en_tant_que(v_intrus, $q$insert into public.dons_reguliers (personne_id, compte_id, montant, note, a_partir_de)
                                          values (1, 1, 100, 'Intrus', date_trunc('month', current_date)::date) returning 1$q$);
   insert into resultats (test, ok, obtenu) values ('compte de test : ne peut pas créer de don régulier', r = 'ERREUR', r);
+  r := pg_temp.en_tant_que(v_intrus, $q$insert into public.voyages (nom, debut, fin) values ('Intrus', current_date, current_date) returning 1$q$);
+  insert into resultats (test, ok, obtenu) values ('compte de test : ne peut pas créer de voyage', r = 'ERREUR', r);
   r := pg_temp.en_tant_que(v_intrus, $q$insert into public.categories (nom) values ('Intrus') returning 1$q$);
   insert into resultats (test, ok, obtenu) values ('compte de test : ne peut pas créer de catégorie', r = 'ERREUR', r);
   r := pg_temp.en_tant_que(v_intrus, $q$insert into public.operations (date, montant, type, compte_id, categorie_id)
