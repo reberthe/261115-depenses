@@ -7,7 +7,10 @@
 --          la réserve des fixes, les mouvements des placements, les enveloppes vacances, les charges arrêtées.
 --          Les montants de départ sont gardés si v_garder_departs = true (ci-dessous), sinon effacés.
 -- Garde  : les listes (comptes, cartes, personnes, catégories, sources, charges en cours, placements, compteurs),
---          les valeurs des placements et les relevés des compteurs.
+--          les valeurs des placements et les relevés des compteurs,
+--          les voyages (leurs dépenses deviennent « déjà payé » : elles restent dans le voyage sans toucher aux comptes),
+--          les remboursements attendus pas encore reçus, et les dons réguliers.
+-- Demande les scripts 16 à 18 (voyages, remboursements, dons réguliers).
 -- Le prévu de chaque charge et l'argent de poche repartent de leur dernier montant, à la nouvelle date.
 -- Tout se fait d'un coup : si une étape échoue, rien n'est effacé.
 
@@ -20,18 +23,24 @@ begin
     raise exception 'La date de départ doit être le 1er d''un mois';
   end if;
 
+  -- 0. Les dépenses des voyages restent dans leur voyage, en « déjà payé » (plus aucun compte touché)
+  update public.operations set type = 'deja_paye', compte_id = null, carte_id = null, releve = null, auto_cle = null
+  where voyage_id is not null and type = 'depense';
+
   -- 1. Les essais
   delete from public.charges_mois;                -- supprime aussi les lignes des fixes payés
   delete from public.placements_mouvements;
   delete from public.verifications;
-  delete from public.remboursements;
+  delete from public.remboursements where recu_le is not null;   -- ceux pas encore reçus restent attendus
+  update public.remboursements set operation_id = null;
   if v_garder_departs then
-    delete from public.operations where type <> 'depart' or personne_id in (select id from public.personnes where debut is not null);
+    delete from public.operations where type not in ('depart', 'deja_paye')
+      or personne_id in (select id from public.personnes where debut is not null);
     delete from public.reserve_ajustements where type <> 'depart';
-    update public.operations set date = v_depart - 1;
+    update public.operations set date = v_depart - 1 where type = 'depart';
     update public.reserve_ajustements set date = v_depart - 1;
   else
-    delete from public.operations;
+    delete from public.operations where type <> 'deja_paye';
     delete from public.reserve_ajustements;
   end if;
   delete from public.automatismes;                -- l'argent de poche du 1er sera recréé à la nouvelle date
@@ -60,7 +69,8 @@ $$;
 -- Vérification : date de départ, plus aucune ligne d'argent, charges et prévus à la nouvelle date
 select
   (select to_char(date_depart, 'DD/MM/YYYY') from public.parametres where id = 1) as date_depart,
-  (select count(*) from public.operations where type <> 'depart') as lignes_argent,
+  (select count(*) from public.operations where type not in ('depart', 'deja_paye')) as lignes_argent,
+  (select count(*) from public.operations where type = 'deja_paye') as lignes_voyages_gardees,
   (select count(*) from public.operations where type = 'depart') as departs_gardes,
   (select count(*) from public.charges) as charges,
   (select count(*) from public.charges_prevu where a_partir_de < (select date_depart from public.parametres where id = 1)) as prevus_avant_depart,
