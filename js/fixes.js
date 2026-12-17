@@ -170,6 +170,16 @@ function notesDe(l) {
   return l.charge_mois_id && fixes.notes ? (fixes.notes.get(l.charge_mois_id) || '') : '';
 }
 
+// Champ « À récupérer de la mutuelle » : devient un remboursement attendu (Avoirs → On me doit)
+function champMutuelleFixe(id) {
+  return el('input', { id, inputmode: 'decimal', autocomplete: 'off', placeholder: '0,00' });
+}
+function lireMutuelle(input, total) {
+  if (!input.value.trim()) return 0;
+  const m = lireMontant(input.value);
+  return m === null || m > total ? null : m;
+}
+
 // Champ « Note » facultatif des paiements (ex. de quel cadeau il s'agit)
 function champNote(id) {
   return el('input', { id, autocomplete: 'off', maxlength: '100', placeholder: 'ex. anniversaire, Noël…' });
@@ -273,6 +283,7 @@ async function feuillePayer(l) {
     value: propose ? montantPourChamp(propose) : '' });
   const champDate = el('input', { id: 'payer-date', type: 'date', value: aujourdhui() });
   const note = champNote('payer-note');
+  const mutuelle = champMutuelleFixe('payer-mutuelle');
   const erreur = el('p', { class: 'erreur', role: 'alert' });
   const bouton = el('button', { type: 'submit', class: 'bouton-principal' }, 'Payer');
   const formulaire = el('form', { class: 'formulaire' },
@@ -284,15 +295,21 @@ async function feuillePayer(l) {
     el('label', { for: 'payer-montant', text: 'Montant payé (€)' }), champMontant,
     el('label', { for: 'payer-date', text: 'Date du paiement' }), champDate,
     el('label', { for: 'payer-note', text: 'Note (facultatif)' }), note,
+    el('label', { for: 'payer-mutuelle', text: 'À récupérer de la mutuelle (facultatif, €)' }), mutuelle,
     erreur, bouton);
   formulaire.addEventListener('submit', async (evenement) => {
     evenement.preventDefault();
     const montant = lireMontant(champMontant.value);
     if (!montant) { erreur.textContent = 'Montant invalide (ex. 130 ou 130,50).'; return; }
     if (!champDate.value) { erreur.textContent = 'Choisis une date.'; return; }
+    const aRecuperer = lireMutuelle(mutuelle, montant);
+    if (aRecuperer === null) { erreur.textContent = 'À récupérer : montant invalide (pas plus que le paiement).'; return; }
     bouton.disabled = true;
     fermerFeuille();
-    if (await payer(l, montant, champDate.value, note.value.trim() || null)) await apresPaiement(l, champDate.value);
+    if (await payer(l, montant, champDate.value, note.value.trim() || null)) {
+      await remboursementAttendu(aRecuperer, note.value.trim() || l.nom, champDate.value);
+      await apresPaiement(l, champDate.value);
+    }
   });
   ouvrirFeuille('Payer · ' + l.nom, formulaire);
 }
@@ -405,6 +422,7 @@ async function feuilleParties(l) {
   const champDate = el('input', { id: 'partie-date', type: 'date', value: aujourdhui() });
   const payePar = menuPayePar('partie-paye', listes, l);
   const notePartie = champNote('partie-note');
+  const mutuellePartie = champMutuelleFixe('partie-mutuelle');
   const erreur = el('p', { class: 'erreur', role: 'alert' });
   const bouton = el('button', { type: 'submit', class: 'bouton-principal' }, 'Payer');
   const formulaire = el('form', { class: 'formulaire carte' },
@@ -413,12 +431,15 @@ async function feuilleParties(l) {
     ...champ('partie-date', 'Date', champDate),
     ...champ('partie-paye', 'Payé avec', payePar),
     ...champ('partie-note', 'Note (facultatif)', notePartie),
+    ...champ('partie-mutuelle', 'À récupérer de la mutuelle (facultatif, €)', mutuellePartie),
     erreur, bouton);
   formulaire.addEventListener('submit', async (e) => {
     e.preventDefault();
     const montant = lireMontant(champMontant.value);
     if (!montant) { erreur.textContent = 'Montant invalide (ex. 70 ou 70,50).'; return; }
     if (!champDate.value) { erreur.textContent = 'Choisis une date.'; return; }
+    const aRecuperer = lireMutuelle(mutuellePartie, montant);
+    if (aRecuperer === null) { erreur.textContent = 'À récupérer : montant invalide (pas plus que le paiement).'; return; }
     const [sorte, id] = payePar.value.split(':');
     bouton.disabled = true;
     const etat = await demander(client.rpc('payer_partie', { p_charge_id: l.charge_id, p_mois: l.mois, p_montant: montant, p_date: champDate.value,
@@ -428,6 +449,7 @@ async function feuilleParties(l) {
     if (etat === null) return;
     fermerFeuille();
     afficherMessage(l.nom + ' : ' + euros(montant) + ' payés' + (etat === 'paye' ? ' · mois payé' : ''));
+    await remboursementAttendu(aRecuperer, notePartie.value.trim() || l.nom, champDate.value);
     dessinerFixes();
   });
 
